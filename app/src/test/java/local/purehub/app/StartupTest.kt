@@ -238,6 +238,7 @@ class StartupTest {
             ui.waitUntil(10000) { ui.onAllNodesWithText("Инфо").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("Инфо").performClick()
             ui.onNodeWithText("Версия "+BuildConfig.VERSION_NAME).assertIsDisplayed()
+            ui.onNodeWithText("Сборка "+BuildConfig.VERSION_CODE).assertIsDisplayed()
             ui.onNodeWithText(BuildConfig.BUILD_DAY).assertIsDisplayed()
             ui.onNodeWithText(CONTACT).assertExists()
             snap("about")
@@ -299,7 +300,7 @@ class StartupTest {
                 val v=it.window.decorView
                 render("widget-settings",v,v.width,v.height)
             }
-            ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+            ui.onNodeWithText("Сохранить").assertIsDisplayed().performClick()
             Assert.assertEquals(3,saved!!.rows(2).size)
             Assert.assertEquals(80,saved!!.looks[2]!!.frost)
         }
@@ -424,7 +425,7 @@ class StartupTest {
             ui.onNodeWithText("Без кофе").assertIsNotEnabled()
             ui.onNodeWithText("Без сладкого").performClick()
             ui.onNodeWithText("Без кофе").performClick()
-            ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+            ui.onNodeWithText("Сохранить").assertIsDisplayed().performClick()
             Assert.assertEquals(listOf("alcohol","smoke","custom-a"),ids)
         }
     }
@@ -444,5 +445,272 @@ class StartupTest {
             Assert.assertEquals(TIMER_ID,p.history.single().id)
             Assert.assertTrue(p.unread)
         }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun customizeAndReorderByDragging() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val base=demo(t).copy(habits=demo(t).habits.map { it.copy(epoch=it.epoch!!-15*3600) })
+        runBlocking { app.store.updateData { base } }
+        fun state()=runBlocking { app.store.data.first() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            fun snap(name:String) {
+                ui.waitForIdle()
+                screen.onActivity {
+                    val v=it.window.decorView
+                    render(name,v,v.width,v.height)
+                }
+            }
+            ui.waitUntil(10000) { ui.onAllNodesWithText("Настройки").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Настройки").performClick()
+            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            ui.onNodeWithText("Персонализация").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Порядок · Без сладкого").performTouchInput {
+                swipe(center,center.copy(y=center.y-height*2.05f),durationMillis=720)
+            }
+            ui.waitUntil(7000) { state().active.first().id=="sugar" }
+            Assert.assertEquals(listOf("sugar","alcohol","smoke"),state().active.map { it.id })
+            ui.onNodeWithText("Без алкоголя").performClick()
+            ui.onNodeWithContentDescription("Фиолетовый").performClick()
+            ui.onNodeWithText("Толстое").performClick()
+            ui.onNodeWithContentDescription("Росток").performScrollTo().performClick()
+            snap("style-editor")
+            ui.onNodeWithText("Сохранить").performClick()
+            ui.waitUntil(7000) { state().active[1].style==CounterStyle(RingTone.Violet,Weight.Bold,Symbol.Sprout) }
+            ui.onNodeWithText("Быстро").performScrollTo().performClick()
+            ui.waitUntil(7000) { state().appearance.speed==Speed.Fast }
+            ui.onNodeWithText("Фразы дня").performClick()
+            ui.waitUntil(7000) { !state().appearance.motivation }
+            ui.onNodeWithContentDescription("Прозрачность панели").performScrollTo().performTouchInput {
+                click(center.copy(x=width*.75f))
+            }
+            ui.waitUntil(7000) { state().appearance.transparency>60 }
+            snap("personalize")
+            ui.onNodeWithContentDescription("Назад").performClick()
+            ui.onNodeWithText("Главная").performClick()
+            ui.onNodeWithText("650",useUnmergedTree=true).assertIsDisplayed()
+            ui.onNodeWithContentDescription("Следующая фраза").assertDoesNotExist()
+            snap("styled-light")
+            ui.onNodeWithText("Настройки").performClick()
+            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            ui.onNodeWithText("Тема").performScrollTo().performClick()
+            ui.onNodeWithText("Чёрная AMOLED").performClick()
+            ui.waitUntil(7000) { state().theme==ThemeMode.Amoled }
+            ui.onNodeWithText("Главная").performClick()
+            snap("styled-amoled")
+            screen.recreate()
+            ui.waitUntil(10000) { ui.onAllNodesWithText("650",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+            Assert.assertEquals(Symbol.Sprout,state().active[1].style.symbol)
+            Assert.assertEquals("sugar",state().active.first().id)
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun allEightWidgetLayouts() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        val timer=Countdown("До отпуска",t.epochSecond-52*DAY,t.epochSecond+21*DAY+7200,"UTC")
+        val base=demo(t)
+        val data=base.update(base.active.first().copy(epoch=t.epochSecond-650*DAY-16*3600,
+            style=CounterStyle(RingTone.Violet,Weight.Bold,Symbol.Sprout)))
+            .add(Habit("custom-1",true,t.epochSecond-12*DAY,name="Ежедневная прогулка"))
+            .add(Habit("custom-2",true,t.epochSecond-7*DAY,name="Без кофе"))
+            .copy(countdown=timer)
+        val ids=data.active.map { it.id }
+        val parent=android.widget.FrameLayout(app)
+        Assert.assertEquals(WidgetFormat.entries.toSet(),widgetTypes.values.toSet())
+        for (f in WidgetFormat.entries) {
+            val look=WidgetLook(format=f,text=if(f==WidgetFormat.Pair) WidgetInk.Graphite else WidgetInk.White)
+            val state=data.configure(17,ids,look)
+            val view=app.widgetViews(state,17,f,t).apply(app,parent)
+            val width=when(f) {
+                WidgetFormat.Tiny -> 216
+                WidgetFormat.Pair,WidgetFormat.Ring,WidgetFormat.Square -> 480
+                else -> 960
+            }
+            render("format-"+f.name,view,width,(width/f.ratio).toInt())
+            if (f==WidgetFormat.Ring) {
+                Assert.assertEquals("Без алкоголя, 650 дней",view.contentDescription)
+                Assert.assertTrue(view.hasOnClickListeners())
+                Assert.assertNotNull(view.findViewById<android.widget.ImageView>(R.id.progress_ring).drawable)
+                continue
+            }
+            val count=view.findViewById<android.widget.TextView>(R.id.days1)
+            val expected=when(f) {
+                WidgetFormat.Tiny -> "650"
+                WidgetFormat.Timer -> "71%"
+                else -> "650 дней"
+            }
+            Assert.assertEquals(expected,count.text.toString())
+            Assert.assertEquals(look.text.argb.toInt(),count.currentTextColor)
+            Assert.assertTrue(view.findViewById<android.view.View>(R.id.row1).hasOnClickListeners())
+            if(f==WidgetFormat.Large) {
+                Assert.assertEquals("7 дней",view.findViewById<android.widget.TextView>(R.id.days5).text.toString())
+                val small=state.configure(17,ids.take(2),look)
+                app.widgetViews(small,17,f,t).reapply(app,view)
+                Assert.assertEquals(android.view.View.GONE,view.findViewById<android.view.View>(R.id.row5).visibility)
+                app.widgetViews(state,17,f,t).reapply(app,view)
+                Assert.assertTrue(view.findViewById<android.view.View>(R.id.row5).hasOnClickListeners())
+                Assert.assertEquals(android.view.View.VISIBLE,view.findViewById<android.view.View>(R.id.row5).visibility)
+            }
+            if (f==WidgetFormat.Timer) {
+                app.widgetViews(state.copy(countdown=null),17,f,t).reapply(app,view)
+                Assert.assertEquals("—",count.text.toString())
+                app.widgetViews(state,17,f,t.plusSeconds(30*DAY)).reapply(app,view)
+                Assert.assertEquals("100%",count.text.toString())
+            }
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun widgetStyleAndTimerWithoutActiveCounters() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val p=Prefs(ready=true,countdown=Countdown("До отпуска",t.epochSecond-52*DAY,t.epochSecond+21*DAY+7200,"UTC"))
+        var saved: Prefs?=null
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            screen.onActivity { host ->
+                host.setContent {
+                    PureHUBTheme(false,false) {
+                        androidx.compose.material3.Surface {
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(horizontal=17.dp)) {
+                                WidgetEditor(p,9,WidgetFormat.Timer,{}) { ids,style -> saved=p.configure(9,ids,style) }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.onNodeWithContentDescription("Мятный").performClick()
+            fun adjust(name:String,percent:Int) {
+                ui.onNodeWithContentDescription(name).performScrollTo().performSemanticsAction(
+                    androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(percent.toFloat()) }
+            }
+            adjust("Скругление углов",55)
+            adjust("Прозрачность фона",15)
+            adjust("Размер цифр",120)
+            ui.waitForIdle()
+            screen.onActivity {
+                val v=it.window.decorView
+                render("widget-timer-settings",v,v.width,v.height)
+            }
+            ui.onNodeWithText("Сохранить").performClick()
+            Assert.assertEquals(WidgetLook(format=WidgetFormat.Timer,text=WidgetInk.Mint,number=120,
+                transparency=15,corners=55),saved!!.looks.getValue(9))
+            Assert.assertTrue(saved!!.rows(9).isEmpty())
+            val gone=WidgetGlass.render(WidgetLook(transparency=100),true)
+            Assert.assertEquals(0,android.graphics.Color.alpha(gone.getPixel(100,90)))
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun minimumWidgetDimensions() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        val h=Habit("custom-3",true,t.epochSecond-10000*DAY-14*3600,name="Вечерняя прогулка пешком")
+        val p=demo(t).add(h).add(h.copy(id="custom-4",name="Утренняя тренировка"))
+            .copy(countdown=Countdown(h.name,t.epochSecond-15*DAY,t.epochSecond+2*DAY,"UTC"))
+        val ids=listOf(h.id)+p.active.filterNot { it==h }.map { it.id }
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        try {
+            val failures=mutableListOf<String>()
+            for (f in WidgetFormat.entries) {
+                val w=when(f) {
+                    WidgetFormat.Tiny -> 40
+                    WidgetFormat.Pair,WidgetFormat.Ring,WidgetFormat.Square -> 110
+                    else -> 250
+                }
+                val height=when(f) {
+                    WidgetFormat.Tiny,WidgetFormat.Pair,WidgetFormat.Strip -> 40
+                    WidgetFormat.Large -> 180
+                    else -> 110
+                }
+                val state=p.configure(1,ids,WidgetLook(format=f,number=130))
+                val view=app.widgetViews(state,1,f,t).apply(app,android.widget.FrameLayout(app))
+                render("min-"+f.name,view,w*3,height*3)
+                if(f==WidgetFormat.Ring) {
+                    render("ring-tall",view,354,537)
+                    render("ring-wide",view,537,354)
+                    Assert.assertEquals(h.label+", 10000 дней",view.contentDescription)
+                    for (scale in Scale.entries) {
+                        val item=h.copy(scale=scale)
+                        val r=item.reading(t)
+                        val layouts=ringLabels(item,r,state.looks.getValue(1),1.5f)
+                        val expected=listOf(h.label,r.count.toString(),scale.unit(r.count))
+                        layouts.forEachIndexed { i,label ->
+                            Assert.assertEquals(expected[i],label.text.toString())
+                            Assert.assertEquals(expected[i].length,label.getLineEnd(label.lineCount-1))
+                            Assert.assertTrue(label.height<=listOf(41,96,38)[i])
+                            Assert.assertTrue((0 until label.lineCount).all { label.getLineWidth(it)<=label.width+1f })
+                        }
+                    }
+                    continue
+                }
+                for (id in listOf(R.id.name1,R.id.days1,R.id.detail,R.id.date1,R.id.days5,R.id.name5)) {
+                    val text=view.findViewById<android.widget.TextView>(id) ?: continue
+                    val layout=text.layout
+                    if(layout==null || layout.lineCount!=1 || layout.getLineEnd(0)!=text.text.length ||
+                        layout.height>text.height+1 || layout.getLineWidth(0)>text.width+1) {
+                        failures+="$f · ${text.text} (${text.width} × ${text.height}, ${layout?.getLineWidth(0)} × ${layout?.height})"
+                    }
+                }
+            }
+            Assert.assertTrue(failures.joinToString(),failures.isEmpty())
+        } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun numberScaleActuallyChangesText() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        val p=demo(t)
+        val sizes=mutableListOf<Float>()
+        for (number in listOf(65,100,130)) {
+            val state=p.configure(1,listOf("smoke"),WidgetLook(format=WidgetFormat.Tiny,number=number))
+            val v=app.widgetViews(state,1,WidgetFormat.Tiny,t).apply(app,android.widget.FrameLayout(app))
+            render("size-$number",v,246,246)
+            sizes+=v.findViewById<android.widget.TextView>(R.id.days1).layout.getLineWidth(0)
+        }
+        Assert.assertTrue(sizes.toString(),sizes[0]<sizes[1] && sizes[1]<sizes[2])
+    }
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w320dp-h640dp-xxhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun smallestScreenWithLongCustomName() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T15:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val h=Habit("custom-5",true,t.epochSecond-10000*DAY-14*3600,name="Вечерняя прогулка пешком",
+            style=CounterStyle(RingTone.Mint,Weight.Bold,Symbol.Heart))
+        runBlocking { app.store.updateData { demo(t).add(h) } }
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                ui.waitUntil(10000) { ui.onAllNodesWithText("10000",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText("10000",useUnmergedTree=true).assertIsDisplayed()
+                ui.onNodeWithText(h.label,useUnmergedTree=true).assertIsDisplayed()
+                ui.waitForIdle()
+                screen.onActivity {
+                    val v=it.window.decorView
+                    render("tiny-styled",v,v.width,v.height)
+                }
+                ui.onNodeWithText("Настройки").performClick()
+                ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+                ui.onNodeWithText("Персонализация").performScrollTo().performClick()
+                ui.onNodeWithText(h.label).performScrollTo().performClick()
+                ui.onNodeWithText("Сохранить").assertIsDisplayed()
+                ui.onNodeWithContentDescription("Луна").performScrollTo().performClick()
+                ui.onNodeWithText("Сохранить").performClick()
+                ui.waitUntil(7000) { runBlocking { app.store.data.first() }.active.last().style.symbol==Symbol.Moon }
+            }
+        } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
     }
 }

@@ -55,6 +55,7 @@ fun About() {
             Spacer(Modifier.height(12.dp))
             Text("PureHUB", fontWeight=FontWeight.Bold, fontSize=25.sp)
             Text("Версия ${BuildConfig.VERSION_NAME}", color=secondary, fontSize=16.sp)
+            Text("Сборка "+BuildConfig.VERSION_CODE, color=secondary, fontSize=14.sp)
         }
         Panel {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment=Alignment.CenterVertically) {

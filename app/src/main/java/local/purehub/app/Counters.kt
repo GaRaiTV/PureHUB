@@ -65,7 +65,8 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                 select(pages[index].id)
             }
         }
-        val glide = remember { tween<Float>(430, easing = FastOutSlowInEasing) }
+        val speed = prefs.appearance.speed
+        val glide = remember(speed) { tween<Float>(speed.duration(430), easing = FastOutSlowInEasing) }
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 0.dp,
             flingBehavior = PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
             verticalAlignment = Alignment.Top) { page ->
@@ -114,8 +115,10 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                 Panel(onClick = { awards(habit.id) }) {
                     GoalLine(habit, progress, true)
                 }
-                Spacer(Modifier.height(12.dp))
-                Motivation(habit,now)
+                if (prefs.appearance.motivation) {
+                    Spacer(Modifier.height(12.dp))
+                    Motivation(habit,now)
+                }
             }
         }
     }
@@ -128,7 +131,7 @@ private fun ScalePicker(h: Habit,save: Save) {
         .selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
         Scale.entries.forEach { scale ->
             val chosen=scale==h.scale
-            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(190),label="Единица")
+            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(LocalAppearance.current.speed.duration(190)),label="Единица")
             BoxWithConstraints(Modifier.weight(1f).heightIn(min=36.dp).clip(CircleShape)
                 .background(bg).selectable(chosen,role=Role.RadioButton) {
                     if(!chosen) {
@@ -145,11 +148,10 @@ private fun ScalePicker(h: Habit,save: Save) {
 }
 
 @Composable
-fun Arc(fraction: Float) {
+fun Arc(fraction: Float, fg: Color = lime, weight: Weight = Weight.Regular) {
     val bg=track
-    val fg=lime
     Canvas(Modifier.fillMaxSize()) {
-        val thickness=size.minDimension*.039f
+        val thickness=size.minDimension*weight.ratio
         val stroke=Stroke(thickness,cap=StrokeCap.Round)
         val inset=thickness/2+1f
         val r=size.minDimension/2-inset
@@ -187,19 +189,27 @@ fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontW
 }
 
 @Composable
-private fun Ring(habit: Habit, now: Instant) {
+fun Ring(habit: Habit, now: Instant, preview: Boolean = false) {
     val reading=habit.reading(now)
     val n=reading.count
     val unit=habit.scale.unit(n)
-    BoxWithConstraints(Modifier.widthIn(max=354.dp).fillMaxWidth(.82f).aspectRatio(1f)
+    BoxWithConstraints(Modifier.widthIn(max=if(preview) 182.dp else 354.dp).fillMaxWidth(if(preview) 1f else .82f).aspectRatio(1f)
         .clearAndSetSemantics {
             contentDescription="${habit.label}, $n $unit, ${reading.detail}"
             progressBarRangeInfo=ProgressBarRangeInfo(reading.fraction,0f..1f)
         },contentAlignment=Alignment.Center) {
         val d=maxWidth
-        Arc(reading.fraction)
+        Arc(if (preview) .74f else reading.fraction,habit.tint,habit.style.weight)
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            Fitted(habit.label,d*.65f,d*.128f,(d.value*.072f).sp,FontWeight.Medium,secondary,lines=2)
+            val marked=habit.style.symbol!=Symbol.Default
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                if (marked) {
+                    Glyph(habit.mark,d*.078f,habit.tint)
+                    Spacer(Modifier.width(d*.016f))
+                }
+                Fitted(habit.label,d*(if(marked) .525f else .65f),d*.128f,(d.value*.072f).sp,
+                    FontWeight.Medium,secondary,lines=2)
+            }
             Spacer(Modifier.height(d*.018f))
             Fitted(n.toString(),d*.82f,d*.393f,(d.value*.345f).sp,FontWeight.Black,ink,digits=true)
             Fitted(unit,d*.69f,d*.11f,(d.value*.083f).sp,FontWeight.SemiBold,ink)
@@ -220,7 +230,7 @@ private fun Motivation(h: Habit, now: Instant) {
             verticalAlignment=Alignment.CenterVertically) {
             Glyph(Mark.Sun,32.dp)
             Spacer(Modifier.width(12.dp))
-            Crossfade(notes[index],modifier=Modifier.weight(1f),animationSpec=tween(230),label="Фраза дня") { line ->
+            Crossfade(notes[index],modifier=Modifier.weight(1f),animationSpec=tween(LocalAppearance.current.speed.duration(230)),label="Фраза дня") { line ->
                 Text(line,fontSize=16.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
             }
             Spacer(Modifier.width(8.dp))
@@ -233,7 +243,7 @@ private fun Motivation(h: Habit, now: Instant) {
 private fun GoalLine(habit: Habit, progress: Progress, arrow: Boolean) {
     Row(Modifier.fillMaxWidth().heightIn(min = 83.dp).padding(16.dp, 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Glyph(Mark.Cup, 40.dp, lime)
+        Glyph(Mark.Cup, 40.dp, habit.tint)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(habit.target(progress.next), fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)
@@ -273,7 +283,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
             GoalLine(habit, progress, false)
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).height(10.dp).clip(CircleShape).background(track)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.percent / 100f).clip(CircleShape).background(lime))
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.percent / 100f).clip(CircleShape).background(habit.tint))
                 }
                 Spacer(Modifier.width(12.dp))
                 Text("${progress.percent}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -292,7 +302,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
                     Panel(Modifier.weight(1f)) {
                         Column(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Glyph(badges[goal.badge], 45.dp, lime)
+                            Glyph(badges[goal.badge], 45.dp, habit.tint)
                             Spacer(Modifier.height(4.dp))
                             Text(goal.label, fontWeight = FontWeight.Medium, fontSize = 17.sp, textAlign = TextAlign.Center)
                         }

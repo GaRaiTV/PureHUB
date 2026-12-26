@@ -25,7 +25,7 @@ enum class Kind(val id: String, val nameRu: String, val label: String, val suffi
     Smoke("smoke", "Курение", "Без сигарет", "без сигарет"),
     Sugar("sugar", "Сладкое", "Без сладкого", "без сладкого")
 }
-enum class ThemeMode(val label: String) { System("Как в системе"), Light("Светлая"), Dark("Тёмная") }
+enum class ThemeMode(val label: String) { System("Как в системе"), Light("Светлая"), Dark("Тёмная"), Amoled("Чёрная AMOLED") }
 
 @Serializable
 data class Habit(
@@ -37,7 +37,8 @@ data class Habit(
     // High-water marks belong to individual starts, including starts restored after edits.
     val credited: Map<String, Int> = emptyMap(),
     val name: String = "",
-    val scale: Scale = Scale.Days
+    val scale: Scale = Scale.Days,
+    val style: CounterStyle = CounterStyle()
 ) {
     val kind get() = Kind.entries.firstOrNull { it.id == id }
     val custom get() = kind == null
@@ -52,7 +53,9 @@ data class Habit(
 }
 
 @Serializable
-data class WidgetLook(val frost: Int = 60, val photo: String? = null, val blur: Int = 45)
+data class WidgetLook(val frost: Int = 60, val photo: String? = null, val blur: Int = 45,
+                      val format: WidgetFormat? = null, val text: WidgetInk = WidgetInk.White,
+                      val number: Int = 100, val transparency: Int = 0, val corners: Int = 31)
 
 @Serializable
 data class Prefs(
@@ -72,7 +75,8 @@ data class Prefs(
     val looks: Map<Int, WidgetLook> = emptyMap(),
     val countdown: Countdown? = null,
     val history: List<Notice> = emptyList(),
-    val unread: Boolean = false
+    val unread: Boolean = false,
+    val appearance: Appearance = Appearance()
 ) {
     val active get() = habits.filter { it.active }
     val summary get() = active.filter { it.inSummary }
@@ -89,12 +93,14 @@ data class Prefs(
     }
     fun choose(id: String) = copy(selected = active.find { it.id == id }?.id ?: active.firstOrNull()?.id ?: selected)
     fun configure(id: Int, selection: List<String>, look: WidgetLook): Prefs {
-        val ids = selection.distinct().filter { key -> active.any { it.id == key } }.take(3)
-        return copy(widgets=widgets + (id to ids), looks=looks + (id to look.copy(frost=look.frost.coerceIn(0,100), blur=look.blur.coerceIn(0,100))))
+        val ids = selection.distinct().filter { key -> active.any { it.id == key } }.take(look.format?.slots ?: 3)
+        return copy(widgets=widgets + (id to ids), looks=looks + (id to look.copy(frost=look.frost.coerceIn(0,100), blur=look.blur.coerceIn(0,100),
+            number=look.number.coerceIn(65,130),transparency=look.transparency.coerceIn(0,100),corners=look.corners.coerceIn(0,100))))
     }
     fun rows(widget: Int): List<Habit> {
-        val ids = widgets[widget] ?: active.take(3).map { it.id }
-        return ids.distinct().mapNotNull { id -> active.find { it.id == id } }.take(3)
+        val limit = looks[widget]?.format?.slots ?: 3
+        val ids = widgets[widget] ?: active.take(limit).map { it.id }
+        return ids.distinct().mapNotNull { id -> active.find { it.id == id } }.take(limit)
     }
 }
 
@@ -173,6 +179,10 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         }
     }
     state.countdown?.let { timer ->
+        // A timer widget still crosses both boundaries with notifications disabled.
+        if (state.looks.values.any { it.format==WidgetFormat.Timer }) {
+            listOf(timer.begin,timer.end).filter { it>now.epochSecond }.forEach { wake += Instant.ofEpochSecond(it) }
+        }
         if (timer.notify && !timer.notified) {
             if (timer.end <= now.epochSecond) {
                 if (allowed && before.countdown == timer && now.epochSecond - timer.end < DAY)

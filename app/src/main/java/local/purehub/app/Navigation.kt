@@ -50,7 +50,8 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable
             scrolling = false
         }
     }
-    val lift by animateFloatAsState(if (scrolling) 1f else 0f, tween(if (scrolling) 150 else 420), label="Облако")
+    val speed = LocalAppearance.current.speed
+    val lift by animateFloatAsState(if (scrolling) 1f else 0f, tween(speed.duration(if (scrolling) 150 else 420)), label="Облако")
     val blur = with(LocalDensity.current) { 12.dp.toPx() }
     val effect = remember(blur) { if (Build.VERSION.SDK_INT >= 31) BlurEffect(blur,blur,TileMode.Clamp) else null }
     Box(Modifier.fillMaxSize()) {
@@ -87,17 +88,20 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable
 }
 
 @Composable
-private fun Dock(selected: Tab, change: (Tab) -> Unit) {
+fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false) {
     val tap = pulse()
-    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(.79f, 390f), label="Вкладка")
+    val prefs = LocalAppearance.current
+    val opacity = 1f - prefs.transparency.coerceIn(0,100)/100f
+    val gradient = minOf(.11f,opacity,1f-opacity)
+    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(.79f, 390f*prefs.speed.factor*prefs.speed.factor), label="Вкладка")
     val dark = ink.luminance() > .5f
     val shape = CircleShape
-    val base = if (dark) Color(0xFF292930) else Color(0xFFF6F7FB)
+    val base = if (LocalAmoled.current) Color.Black else if (dark) Color(0xFF292930) else Color(0xFFF6F7FB)
     val edge = Brush.verticalGradient(listOf(Color.White.copy(if(dark) .26f else .94f), ink.copy(.10f)))
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom=10.dp)
         .shadow(8.dp, shape, clip=false, ambientColor=Color.Black.copy(.24f),spotColor=Color.Black.copy(.25f))
         .clip(shape)
-        .background(Brush.verticalGradient(listOf(base.copy(.58f),base.copy(.80f))))
+        .background(Brush.verticalGradient(listOf(base.copy(opacity-gradient),base.copy(opacity+gradient))))
         .border(1.dp,edge,shape).padding(5.dp)) {
         val step = maxWidth / Tab.entries.size
         val labelSize = with(LocalDensity.current) { minOf(13.sp.toDp(),step/5.8f).toSp() }
@@ -109,9 +113,9 @@ private fun Dock(selected: Tab, change: (Tab) -> Unit) {
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             Tab.entries.forEach { tab ->
                 val active = selected == tab
-                val color by animateColorAsState(if (active) accent else ink, tween(190),label=tab.label)
+                val color by animateColorAsState(if (active) accent else ink, tween(prefs.speed.duration(190)),label=tab.label)
                 Column(Modifier.weight(1f).heightIn(min=52.dp).clip(shape)
-                    .selectable(active, role=Role.Tab) { if (!active) { tap(); change(tab) } }
+                    .selectable(active, enabled=!preview, role=Role.Tab) { if (!active) { tap(); change(tab) } }
                     .padding(vertical=4.dp), horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.Center) {
                     Glyph(tab.icon,22.dp,color,active && tab==Tab.Home)

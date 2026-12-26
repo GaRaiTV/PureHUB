@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
             val prefs by model.state.collectAsStateWithLifecycle()
             val error by app.error.collectAsStateWithLifecycle()
             val dark = when (prefs?.theme) {
-                ThemeMode.Dark -> true
+                ThemeMode.Dark, ThemeMode.Amoled -> true
                 ThemeMode.Light -> false
                 else -> isSystemInDarkTheme()
             }
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                     else SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY)
                 enableEdgeToEdge(style, style)
             }
-            PureHUBTheme(dark, prefs?.haptic ?: true) {
+            PureHUBTheme(dark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, prefs?.appearance ?: Appearance()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         val current = prefs
@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
         var inbox by rememberSaveable { mutableStateOf(false) }
         var editor by rememberSaveable { mutableStateOf<String?>(null) }
         var enable by rememberSaveable { mutableStateOf(false) }
+        var personalize by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
         val widgetDraft = rememberSaveableStateHolder()
         val save = model.save
@@ -106,11 +107,12 @@ class MainActivity : ComponentActivity() {
                 if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
             }
         }
-        BackHandler(editor != null || bell || inbox || tab != Tab.Home || manage) {
+        BackHandler(editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
             when {
                 editor != null -> editor = null
                 bell -> bell = false
                 inbox -> inbox = false
+                personalize -> personalize = false
                 manage -> manage = false
                 else -> tab = Tab.Home
             }
@@ -149,6 +151,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            personalize -> Personalize(prefs,app.clock,save) { personalize=false }
             manage -> Column {
                 TopBar(back = { manage = false })
                 Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor) { bell = true } }
@@ -161,7 +164,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         tab == Tab.About -> About()
                         tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
-                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace) { bell = true }
+                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true }) { bell = true }
                         prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Glyph(Mark.Watch, 54.dp, lime)

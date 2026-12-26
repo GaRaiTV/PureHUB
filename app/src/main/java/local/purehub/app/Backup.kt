@@ -17,19 +17,20 @@ import java.time.*
 @Serializable
 private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: Long?,
                                val zone: String, val inSummary: Boolean,
-                               val name: String = "", val scale: Scale = Scale.Days)
+                               val name: String = "", val scale: Scale = Scale.Days,
+                               val style: CounterStyle = CounterStyle())
 @Serializable
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
                             val minute: Int, val daily: Boolean, val awards: Boolean,
-                            val countdown: Countdown? = null)
+                            val countdown: Countdown? = null, val appearance: Appearance = Appearance())
 
 object Backup {
-    private const val FORMAT = "PureHUB/2"
+    private const val FORMAT = "PureHUB/3"
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
-        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale) }
-        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown))
+        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style) }
+        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance))
             .encodeToByteArray()
     }
 
@@ -46,7 +47,8 @@ object Backup {
         val file = Json.decodeFromString<CopyFile>(bytes.decodeToString(0,size,true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.appearance.transparency in 0..100)
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
         require(file.counters.count { it.enabled } <= MAX_COUNTERS)
@@ -62,11 +64,11 @@ object Backup {
             if (row.id !in ids) {
                 require(row.id.matches(Regex("custom-[a-f0-9-]{36}")) && validName(row.name) && row.epoch!=null)
             }
-            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale)
+            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style)
         }
         require(habits.distinctBy { it.label.lowercase() }.size==habits.size)
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
-            haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards).choose(file.selected)
+            haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,appearance=file.appearance).choose(file.selected)
     }
 
     fun restore(old: Prefs, copy: Prefs) = copy.copy(widgets=old.widgets, looks=old.looks, sentDates=old.sentDates, history=old.history, unread=old.unread)

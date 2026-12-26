@@ -69,7 +69,7 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
 }
 
 @Composable
-fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom: Dp = 0.dp, notify: () -> Unit) {
+fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom: Dp = 0.dp, customize: (() -> Unit)? = null, notify: () -> Unit) {
     var privacy by rememberSaveable { mutableStateOf(false) }
     var themes by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -102,6 +102,10 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
         Panel {
             Option(Mark.Moon, "Тема", p.theme.label, action = { themes = true })
             Rule()
+            if (customize!=null) {
+                Option(Mark.Palette,"Персонализация",action=customize)
+                Rule()
+            }
             Option(Mark.Phone, "Виброотклик", checked = p.haptic, toggle = { on -> save { it.copy(haptic = on) } })
             if (bottom > 0.dp) { Rule(); WidgetSettings(p) }
         }

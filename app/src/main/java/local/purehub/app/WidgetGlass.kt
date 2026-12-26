@@ -89,7 +89,7 @@ object WidgetGlass {
 
     fun render(look: WidgetLook, wide: Boolean): Bitmap {
         val w=width(wide)
-        val h=height(wide)
+        val h=look.format?.let { (w/it.ratio).roundToInt() } ?: height(wide)
         val alpha=look.frost.coerceIn(0,100)
         val photo=look.photo?.let {
             val bytes=Base64.decode(it,Base64.NO_WRAP)
@@ -98,21 +98,33 @@ object WidgetGlass {
         val result=createBitmap(w,h)
         val canvas=Canvas(result)
         val rect=RectF(1f,1f,w-1f,h-1f)
-        val radius=h*.155f
+        val radius=min(w,h)*look.corners.coerceIn(0,100)/200f
+        val graphite=look.text==WidgetInk.Graphite
+        val opacity=255*(100-look.transparency.coerceIn(0,100))/100
+        if (opacity==0) return result
+        val layer=canvas.saveLayerAlpha(0f,0f,w.toFloat(),h.toFloat(),opacity)
         val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (photo!=null) {
-            paint.shader=BitmapShader(photo,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+            val scale=max(w.toFloat()/photo.width,h.toFloat()/photo.height)
+            paint.shader=BitmapShader(photo,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply {
+                    setScale(scale,scale)
+                    postTranslate((w-photo.width*scale)/2,(h-photo.height*scale)/2)
+                })
+            }
             canvas.drawRoundRect(rect,radius,radius,paint)
         }
         val a=if (photo==null) 105+alpha*137/100 else 88+alpha*95/100
         paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),
-            Color.argb(a,48,51,59),Color.argb(a+13,18,21,28),Shader.TileMode.CLAMP)
+            if(graphite) Color.argb(a,255,255,255) else Color.argb(a,48,51,59),
+            if(graphite) Color.argb(a+13,231,236,247) else Color.argb(a+13,18,21,28),Shader.TileMode.CLAMP)
         canvas.drawRoundRect(rect,radius,radius,paint)
         paint.shader=null
         paint.style=Paint.Style.STROKE
         paint.strokeWidth=1.4f
         paint.color=0x78ffffff
         canvas.drawRoundRect(rect,radius,radius,paint)
+        canvas.restoreToCount(layer)
         return result
     }
 }

@@ -1,0 +1,31 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/frost" android:scaleType="fitXY" android:src="@drawable/glass"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:contentDescription="@null"/>
+    <ImageView android:id="@+id/progress_ring" android:scaleType="fitCenter" android:src="@drawable/preview_ring"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:contentDescription="@null"/>
+    <LinearLayout android:orientation="vertical" android:gravity="center"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingHorizontal="22dp" android:paddingVertical="21dp" android:id="@+id/row1">
+        <TextView android:id="@+id/name1" android:text="@string/preview_smoke"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="26"
+            android:gravity="center_horizontal|bottom" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="normal" android:textSize="15sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1dp"/>
+        <TextView android:id="@+id/days1" android:text="@string/preview_number"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="48"
+            android:gravity="center" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="bold" android:textSize="40sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="40sp" android:autoSizeStepGranularity="1dp"/>
+        <TextView android:id="@+id/detail" android:text="@string/preview_days"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="26"
+            android:gravity="center_horizontal|top" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="normal" android:textSize="16sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="16sp" android:autoSizeStepGranularity="1dp"/>
+    </LinearLayout>
+</FrameLayout>

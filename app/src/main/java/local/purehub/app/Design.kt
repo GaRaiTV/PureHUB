@@ -23,6 +23,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 enum class Mark(val svg: String) {
+    Palette("M12 2A10 10 0 1 0 12 22 Q16 22 14 18 Q13 15 16 15 H18 Q23 15 22 10 Q20 2 12 2 Z M6 12 H6.4 M8 7 H8.4 M13 6 H13.4 M17 9 H17.4"),
+    Grip("M4 7H20 M4 12H20 M4 17H20"),
+    Heart("M12 21 L3.5 12 A5.6 5.6 0 1 1 12 5 A5.6 5.6 0 1 1 20.5 12 Z"),
+    Bolt("M14 2 L4 14 H11 L10 22 L20 10 H13 Z"),
+    Drop("M12 2 Q19 10 19 15 A7 7 0 0 1 5 15 Q5 10 12 2 Z"),
     Plus("M4 12H20 M12 4V20"),
     Refresh("M20 10A8 8 0 1 0 19 16 M20 4V10H14"),
     Timer("M12 6A8 8 0 1 0 12 22A8 8 0 0 0 12 6 M9 2H15 M12 2V6 M18 8L20 6 M12 14L15 10"),
@@ -60,7 +65,11 @@ val Kind.mark get() = when (this) {
     Kind.Smoke -> Mark.Smoke
     Kind.Sugar -> Mark.Cake
 }
-val Habit.mark get() = kind?.mark ?: Mark.Star
+val Habit.mark get() = if (style.symbol==Symbol.Default) kind?.mark ?: Mark.Star else Mark.valueOf(style.symbol.name)
+val LocalAppearance = staticCompositionLocalOf { Appearance() }
+val LocalAmoled = staticCompositionLocalOf { false }
+val RingTone.tint @Composable get() = Color(if (ink.luminance()>.5f) dark else light)
+val Habit.tint @Composable get() = style.tone.tint
 val badges = listOf(Mark.Sprout, Mark.Sun, Mark.Star, Mark.Medal, Mark.Gem, Mark.Laurels, Mark.Crown)
 
 @Composable
@@ -85,11 +94,11 @@ val plate @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 val track @Composable get() = MaterialTheme.colorScheme.outlineVariant
 
 @Composable
-fun PureHUBTheme(dark: Boolean, haptic: Boolean, content: @Composable () -> Unit) {
+fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appearance: Appearance = Appearance(), content: @Composable () -> Unit) {
     val scheme = if (dark) darkColorScheme(
         primary = Color(0xFF368DFF), onPrimary = Color.Black, background = Color.Black,
         onBackground = Color.White, surface = Color.Black, onSurface = Color.White,
-        surfaceVariant = Color(0xFF141416), onSurfaceVariant = Color(0xFFCECED4),
+        surfaceVariant = if (amoled) Color.Black else Color(0xFF141416), onSurfaceVariant = Color(0xFFCECED4),
         outlineVariant = Color(0xFF303034), tertiary = Color(0xFF77FA00)
     ) else lightColorScheme(
         primary = Color(0xFF0468F6), onPrimary = Color.White, background = Color.White,
@@ -101,13 +110,14 @@ fun PureHUBTheme(dark: Boolean, haptic: Boolean, content: @Composable () -> Unit
     val tap = remember(haptic, feedback) {
         { if (haptic) feedback.performHapticFeedback(HapticFeedbackType.LongPress) }
     }
-    CompositionLocalProvider(LocalTap provides tap) { MaterialTheme(colorScheme = scheme, content = content) }
+    CompositionLocalProvider(LocalTap provides tap, LocalAppearance provides appearance, LocalAmoled provides amoled) { MaterialTheme(colorScheme = scheme, content = content) }
 }
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val tap = pulse()
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(plate)
+        .then(if (LocalAmoled.current) Modifier.border(1.dp,track,RoundedCornerShape(18.dp)) else Modifier)
         .then(if (onClick != null) Modifier.clickable(role = Role.Button) { tap(); onClick() } else Modifier),
         content = body)
 }

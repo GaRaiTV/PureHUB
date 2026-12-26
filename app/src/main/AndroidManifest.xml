@@ -25,6 +25,30 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/square"/>
         </receiver>
+        <receiver android:name=".Tiny" android:exported="false" android:label="@string/tiny">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/tiny"/>
+        </receiver>
+        <receiver android:name=".CompactWidget" android:exported="false" android:label="@string/pair">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pair"/>
+        </receiver>
+        <receiver android:name=".Strip" android:exported="false" android:label="@string/strip">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/strip"/>
+        </receiver>
+        <receiver android:name=".Large" android:exported="false" android:label="@string/large">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/large"/>
+        </receiver>
+        <receiver android:name=".CircleWidget" android:exported="false" android:label="@string/ring">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/ring"/>
+        </receiver>
+        <receiver android:name=".TimerWidget" android:exported="false" android:label="@string/timer">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/timer"/>
+        </receiver>
         <receiver android:name=".Wake" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

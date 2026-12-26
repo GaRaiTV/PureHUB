@@ -1,0 +1,16 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/frost" android:scaleType="fitXY" android:src="@drawable/glass"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:contentDescription="@null"/>
+    <LinearLayout android:orientation="vertical" android:gravity="center"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingHorizontal="3dp" android:paddingVertical="2dp" android:id="@+id/row1">
+        <TextView android:id="@+id/days1" android:text="@string/preview_number"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:gravity="center" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="bold" android:textSize="32sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="32sp" android:autoSizeStepGranularity="1dp"/>
+    </LinearLayout>
+</FrameLayout>

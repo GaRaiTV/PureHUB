@@ -7,14 +7,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.RemoteViews
 import kotlinx.coroutines.launch
 import java.time.Instant
 
 const val HABIT = "habit"
 const val CONFIGURE = "local.purehub.app.CHANGE_WIDGET"
 private const val UPDATE = "local.purehub.app.UPDATE"
-private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+internal const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
 fun Context.notificationsAllowed() =
     (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
@@ -29,7 +28,7 @@ fun Context.schedule(due: Instant?) {
     }
 }
 
-private fun Context.openPage(habit: String?): PendingIntent {
+internal fun Context.openPage(habit: String?): PendingIntent {
     val intent = Intent(this, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(HABIT, habit)
@@ -86,10 +85,15 @@ class Wake : BroadcastReceiver() {
 
 open class HubWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val format=widgetTypes.getValue(javaClass)
         async(context) { prefs ->
-            val defaults = prefs.active.take(3).map { it.id }
-            if (defaults.isEmpty()) prefs else prefs.copy(widgets = prefs.widgets +
-                ids.filterNot { it in prefs.widgets }.associateWith { defaults })
+            val defaults=prefs.active.take(format.slots).map { it.id }
+            if (defaults.isEmpty() && format.slots>0) prefs else ids.fold(prefs) { state,id ->
+                val look=state.looks[id] ?: WidgetLook()
+                // Keep both the existing order and temporarily disabled rows on refresh.
+                state.copy(widgets=state.widgets+(id to (state.widgets[id] ?: defaults)),
+                    looks=state.looks+(id to look.copy(format=format)))
+            }
         }
     }
     override fun onDeleted(context: Context, ids: IntArray) {
@@ -98,55 +102,29 @@ open class HubWidget : AppWidgetProvider() {
 }
 class Wide : HubWidget()
 class Square : HubWidget()
+class Tiny : HubWidget()
+class CompactWidget : HubWidget()
+class Strip : HubWidget()
+class Large : HubWidget()
+class CircleWidget : HubWidget()
+class TimerWidget : HubWidget()
 
-fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant,
-                        preview: android.graphics.Bitmap? = null): RemoteViews {
-    val rows = prefs.rows(id)
-    if (rows.isEmpty()) {
-        val configure = Intent(this, MainActivity::class.java).setAction(CONFIGURE)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-        return RemoteViews(packageName, R.layout.empty_widget).apply {
-            setOnClickPendingIntent(R.id.pick, PendingIntent.getActivity(this@widgetViews, id, configure, FLAGS))
-        }
-    }
-    val look = prefs.looks[id] ?: WidgetLook()
-    val backdrop = preview ?: WidgetGlass.render(look,wide)
-    if (rows.size == 1) {
-        val h = rows.single()
-        val n = h.fullDays(now)
-        return RemoteViews(packageName, if (wide) R.layout.one_wide else R.layout.one_square).apply {
-            setImageViewBitmap(R.id.frost,backdrop)
-            setTextViewText(R.id.name1, h.label)
-            setTextViewText(R.id.days1, if (wide) daysText(n) else n.toString())
-            setTextViewText(R.id.detail, if (wide) h.dateLabel else unitDays(n))
-            setContentDescription(R.id.row1, listOfNotNull(h.label, daysText(n), h.dateLabel.takeIf { wide }).joinToString(", "))
-            if (preview == null) setOnClickPendingIntent(R.id.row1, openPage(h.id))
-        }
-    }
-    return RemoteViews(packageName, if (wide) R.layout.wide else R.layout.square).apply {
-        setImageViewBitmap(R.id.frost,backdrop)
-        setViewVisibility(R.id.row3, if (rows.size==3) android.view.View.VISIBLE else android.view.View.GONE)
-        val rowIds = intArrayOf(R.id.row1,R.id.row2,R.id.row3)
-        val names = intArrayOf(R.id.name1,R.id.name2,R.id.name3)
-        val counts = intArrayOf(R.id.days1,R.id.days2,R.id.days3)
-        val dates = intArrayOf(R.id.date1,R.id.date2,R.id.date3)
-        rows.forEachIndexed { index, habit ->
-            val row = rowIds[index]
-            val days = daysText(habit.fullDays(now))
-            setTextViewText(names[index], habit.label)
-            setTextViewText(counts[index], days)
-            if (wide) setTextViewText(dates[index], habit.dateLabel)
-            setContentDescription(row, listOfNotNull(habit.label, days, habit.dateLabel.takeIf { wide }).joinToString(", "))
-            if (preview == null) setOnClickPendingIntent(row, openPage(habit.id))
-        }
-    }
-}
+val widgetTypes: Map<Class<out HubWidget>, WidgetFormat> = linkedMapOf(
+    Tiny::class.java to WidgetFormat.Tiny,
+    CompactWidget::class.java to WidgetFormat.Pair,
+    Square::class.java to WidgetFormat.Square,
+    CircleWidget::class.java to WidgetFormat.Ring,
+    Strip::class.java to WidgetFormat.Strip,
+    Wide::class.java to WidgetFormat.Wide,
+    Large::class.java to WidgetFormat.Large,
+    TimerWidget::class.java to WidgetFormat.Timer
+)
 
 fun Context.drawWidgets(prefs: Prefs, now: Instant) {
     val manager = AppWidgetManager.getInstance(this)
-    listOf(Wide::class.java, Square::class.java).forEach { provider ->
+    widgetTypes.forEach { (provider,format) ->
         manager.getAppWidgetIds(ComponentName(this, provider)).forEach { id ->
-            manager.updateAppWidget(id, widgetViews(prefs, id, provider == Wide::class.java, now))
+            manager.updateAppWidget(id, widgetViews(prefs,id,format,now))
         }
     }
 }

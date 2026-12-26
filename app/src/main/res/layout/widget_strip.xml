@@ -1,0 +1,22 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/frost" android:scaleType="fitXY" android:src="@drawable/glass"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:contentDescription="@null"/>
+    <LinearLayout android:orientation="horizontal" android:gravity="center"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingHorizontal="14dp" android:paddingVertical="4dp" android:id="@+id/row1">
+        <TextView android:id="@+id/name1" android:text="@string/preview_smoke"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="52"
+            android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="normal" android:textSize="19sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="19sp" android:autoSizeStepGranularity="1dp"/>
+        <TextView android:id="@+id/days1" android:text="@string/preview_b_days"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="48"
+            android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
+            android:includeFontPadding="false" android:textStyle="bold" android:textSize="25sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
+            android:autoSizeMaxTextSize="25sp" android:autoSizeStepGranularity="1dp"/>
+    </LinearLayout>
+</FrameLayout>
