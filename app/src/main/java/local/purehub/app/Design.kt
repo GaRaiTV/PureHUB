@@ -1,0 +1,164 @@
+package local.purehub.app
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+
+enum class Mark(val svg: String) {
+    Home("M3 10 L12 2 L21 10 V21 H15 V14 H9 V21 H3 Z"),
+    Cup("M6 3 H18 Q18 15 12 15 Q6 15 6 3 Z M6 5 H2 Q2 12 8 12 M18 5 H22 Q22 12 16 12 M12 15 V19 M7 22 Q7 19 12 19 Q17 19 17 22 Z"),
+    Gear("M10 2 H14 L15 5 L17 6 L20 5 L22 9 L20 11 V13 L22 15 L20 19 L17 18 L15 19 L14 22 H10 L9 19 L7 18 L4 19 L2 15 L4 13 V11 L2 9 L4 5 L7 6 L9 5 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12"),
+    Bell("M9 18 H4 Q2 18 4 15 Q6 13 6 9 Q6 3 12 3 Q18 3 18 9 Q18 13 20 15 Q22 18 20 18 Z M9.5 18 Q10 24 14 21 L14.5 18 M12 1 V3"),
+    Calendar("M5 4 H19 Q22 4 22 7 V18 Q22 21 19 21 H5 Q2 21 2 18 V7 Q2 4 5 4 Z M2 9 H22 M7 2 V6 M17 2 V6 M7 13 H7.4 M12 13 H12.4 M17 13 H17.4 M7 17 H7.4 M12 17 H12.4"),
+    Right("M9 5 L16 12 L9 19"),
+    Down("M5 9 L12 16 L19 9"),
+    Sun("M1 20 H23 M5 20 A7 7 0 0 1 19 20 M12 4 V8 M2 11 L4 13 M20 13 L22 11 M6 6 L8 9 M16 9 L18 6"),
+    Sprout("M5 22 Q12 16 19 22 M12 19 V13 Q12 4 22 3 Q22 12 12 12 Q2 12 2 5 Q12 5 12 13"),
+    Star("M12 2 L15.1 8.5 L22.5 9.5 L17 14.5 L18.4 22 L12 18.3 L5.6 22 L7 14.5 L1.5 9.5 L8.9 8.5 Z"),
+    Medal("M9 11 L4 2 H20 L15 11 M9 2 L13 10 M15 2 L12 7 M18 16 A6 6 0 1 1 6 16 A6 6 0 1 1 18 16 M12 13.5 L12.8 15.3 L14.6 15.5 L13.2 16.8 L13.5 18.5 L12 17.6 L10.5 18.5 L10.8 16.8 L9.4 15.5 L11.2 15.3 Z"),
+    Gem("M1 9 L6 3 H18 L23 9 L12 22 Z M1 9 H23 M6 3 L9 9 L12 3 L15 9 L18 3 M9 9 L12 22 L15 9"),
+    Laurels("M8 6 H16 Q16 15 12 15 Q8 15 8 6 Z M8 8 H6 Q6 12 9 12 M16 8 H18 Q18 12 15 12 M12 15 V18 M9 18 H15 M8 21 Q0 17 3 6 M16 21 Q24 17 21 6 M3 9 L5 5 M21 9 L19 5 M3 15 L1 12 M21 15 L23 12 M5 18 L1 17 M19 18 L23 17"),
+    Crown("M2 6 L7 11 L12 3 L17 11 L22 6 L19 18 H5 Z M5 21 H19"),
+    Glass("M4 3 H20 V7 A8 8 0 1 1 4 7 Z M12 15 V22 M8 22 H16"),
+    Smoke("M2 16 H22 V21 H2 Z M18 16 V21 M18 13 C21 9 11 8 16 3 M22 13 Q23 10 21 8 Q18 6 20 4"),
+    Cake("M4 13 C0 12 1 6 6 6 C7 0 17 0 18 6 C23 6 24 12 20 13 Z M4 13 L6 22 H18 L20 13 M9 15 L10 20 M15 15 L14 20"),
+    Moon("M10 2 A10 10 0 1 0 22 14 A10 10 0 0 1 10 2 Z"),
+    Watch("M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M12 6 V12 L16 15"),
+    Phone("M8 2 H16 Q18 2 18 4 V20 Q18 22 16 22 H8 Q6 22 6 20 V4 Q6 2 8 2 Z M2 7 L3 10 L1 14 L3 17 M22 7 L21 10 L23 14 L21 17"),
+    Back("M11 5 L4 12 L11 19 M4 12 H21")
+}
+
+val Kind.mark get() = when (this) {
+    Kind.Alcohol -> Mark.Glass
+    Kind.Smoke -> Mark.Smoke
+    Kind.Sugar -> Mark.Cake
+}
+val badges = listOf(Mark.Sprout, Mark.Sun, Mark.Star, Mark.Medal, Mark.Gem, Mark.Laurels, Mark.Crown)
+
+@Composable
+fun Glyph(mark: Mark, size: Dp = 24.dp, tint: Color = LocalContentColor.current, filled: Boolean = false) {
+    val path = remember(mark) { PathParser().parsePathString(mark.svg).toPath() }
+    Canvas(Modifier.size(size)) {
+        scale(this.size.width / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+            if (filled) drawPath(path, tint)
+            drawPath(path, tint, style = Stroke(if (size > 30.dp) 1.25f else 1.65f,
+                cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+private val LocalTap = staticCompositionLocalOf<() -> Unit> { {} }
+@Composable fun pulse(): () -> Unit = LocalTap.current
+val ink @Composable get() = MaterialTheme.colorScheme.onSurface
+val secondary @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+val accent @Composable get() = MaterialTheme.colorScheme.primary
+val lime @Composable get() = MaterialTheme.colorScheme.tertiary
+val plate @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+val track @Composable get() = MaterialTheme.colorScheme.outlineVariant
+
+@Composable
+fun PureHUBTheme(dark: Boolean, haptic: Boolean, content: @Composable () -> Unit) {
+    val scheme = if (dark) darkColorScheme(
+        primary = Color(0xFF368DFF), onPrimary = Color.Black, background = Color.Black,
+        onBackground = Color.White, surface = Color.Black, onSurface = Color.White,
+        surfaceVariant = Color(0xFF141416), onSurfaceVariant = Color(0xFFCECED4),
+        outlineVariant = Color(0xFF303034), tertiary = Color(0xFF77FA00)
+    ) else lightColorScheme(
+        primary = Color(0xFF0468F6), onPrimary = Color.White, background = Color.White,
+        onBackground = Color(0xFF09090B), surface = Color.White, onSurface = Color(0xFF08080A),
+        surfaceVariant = Color(0xFFF6F6F9), onSurfaceVariant = Color(0xFF53535B),
+        outlineVariant = Color(0xFFEBEBEF), tertiary = Color(0xFF44C900)
+    )
+    val feedback = LocalHapticFeedback.current
+    val tap = remember(haptic, feedback) {
+        { if (haptic) feedback.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+    CompositionLocalProvider(LocalTap provides tap) { MaterialTheme(colorScheme = scheme, content = content) }
+}
+
+@Composable
+fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+    val tap = pulse()
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(plate)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button) { tap(); onClick() } else Modifier),
+        content = body)
+}
+
+@Composable
+fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null) {
+    val tap = pulse()
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Назад" }) {
+            Glyph(Mark.Back)
+        }
+        Text(stringResource(R.string.app_name), fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.8).sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        if (onBell != null) {
+            Box(Modifier.size(48.dp).shadow(4.dp, CircleShape).background(plate)
+                .clickable(role = Role.Button) { tap(); onBell() }
+                .semantics { contentDescription = "Настройки уведомлений" }, contentAlignment = Alignment.Center) {
+                Glyph(Mark.Bell, 25.dp)
+            }
+        }
+    }
+}
+
+@Composable
+fun Heading(title: String) = Text(title, fontWeight = FontWeight.Bold, fontSize = 31.sp,
+    lineHeight = 37.sp, letterSpacing = (-0.6).sp,
+    modifier = Modifier.padding(start = 5.dp, top = 6.dp, bottom = 12.dp).semantics { heading() })
+
+@Composable
+fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
+    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp, top = 15.dp, bottom = 8.dp).semantics { heading() })
+
+enum class Tab(val label: String, val icon: Mark) {
+    Home("Главная", Mark.Home), Awards("Награды", Mark.Cup), Settings("Настройки", Mark.Gear)
+}
+
+@Composable
+fun Dock(selected: Tab, change: (Tab) -> Unit) {
+    val tap = pulse()
+    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(stiffness = 430f), label = "Вкладка")
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)
+        .shadow(10.dp, CircleShape).background(plate)
+        .border(1.dp, track, CircleShape).padding(5.dp)) {
+        val step = maxWidth / 3
+        val labelSize = with(LocalDensity.current) { minOf(13.sp.toDp(), step / 6.1f).toSp() }
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset { IntOffset((step * position).roundToPx(), 0) }.fillMaxHeight().width(step).clip(CircleShape).background(track))
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            Tab.entries.forEach { tab ->
+                val active = selected == tab
+                val color = if (active) accent else ink
+                Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(CircleShape)
+                    .selectable(active, role = Role.Tab) { if (!active) { tap(); change(tab) } }
+                    .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Glyph(tab.icon, 22.dp, color, active)
+                    Text(tab.label, fontSize = labelSize, lineHeight = labelSize * 1.24f, fontWeight = FontWeight.Medium,
+                        color = color, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
