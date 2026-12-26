@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
         var editor by rememberSaveable { mutableStateOf<String?>(null) }
         var enable by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
+        val widgetDraft = rememberSaveableStateHolder()
         val save = model.save
         val openEditor: (String, Boolean) -> Unit = { id, on -> enable = on; editor = id }
         val select: (String) -> Unit = { id -> save { it.choose(id) } }
@@ -124,10 +126,12 @@ class MainActivity : ComponentActivity() {
                 Heading("Уведомления")
                 Notifications(prefs, save)
             }
-            widgetId != 0 && !manage -> WidgetSetup(prefs, widgetId, { manage = true }) { selection ->
-                app.commit({ old -> old.copy(widgets = old.widgets + (widgetId to selection)) }) {
-                    setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-                    finish()
+            widgetId != 0 && !manage -> widgetDraft.SaveableStateProvider(widgetId) {
+                WidgetSetup(prefs, widgetId, { manage = true }) { selection, look ->
+                    app.commit({ old -> old.configure(widgetId,selection,look) }) {
+                        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                        finish()
+                    }
                 }
             }
             manage -> Column {
@@ -137,10 +141,11 @@ class MainActivity : ComponentActivity() {
             }
             else -> Column(Modifier.fillMaxSize()) {
                 TopBar(onBell = { bell = true })
-                Box(Modifier.weight(1f)) {
+                NavigationSurface(tab, { tab = it }) {
                     when {
-                        tab == Tab.Settings -> Preferences(prefs, save, openEditor) { bell = true }
-                        prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
+                        tab == Tab.About -> About()
+                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace) { bell = true }
+                        prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Glyph(Mark.Watch, 54.dp, lime)
                             Heading("Выберите счётчик")
@@ -152,7 +157,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                Dock(tab) { tab = it }
             }
         }
     }

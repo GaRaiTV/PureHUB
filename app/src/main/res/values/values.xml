@@ -3,8 +3,8 @@
     <string name="wide">PureHUB 4×2</string>
     <string name="square">PureHUB 2×2</string>
     <string name="pick">Выберите счётчики</string>
-    <string name="wide_desc">Один или два счётчика с датами начала</string>
-    <string name="square_desc">Количество полных дней без дат</string>
+    <string name="wide_desc">До трёх счётчиков с датами начала</string>
+    <string name="square_desc">До трёх счётчиков без дат</string>
     <style name="PureHUBTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#0868F5</item>

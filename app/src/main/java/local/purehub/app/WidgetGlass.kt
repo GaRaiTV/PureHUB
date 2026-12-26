@@ -1,0 +1,118 @@
+package local.purehub.app
+
+import android.content.Context
+import android.graphics.*
+import android.net.Uri
+import androidx.core.graphics.createBitmap
+import android.os.Build
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import kotlin.math.*
+
+/** Only a small, metadata-free crop is retained. No file or wallpaper permission is needed. */
+object WidgetGlass {
+    private fun width(wide: Boolean) = if (wide) 384 else 224
+    private fun height(wide: Boolean) = if (wide) 192 else 224
+
+    fun read(context: Context, uri: Uri, wide: Boolean): String {
+        require(uri.scheme=="content")
+        val resolver = context.contentResolver
+        val input = if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder, info, _ ->
+                val longest = max(info.size.width,info.size.height)
+                val scale = min(1f, 1200f/longest)
+                decoder.setTargetSize((info.size.width*scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height*scale).roundToInt().coerceAtLeast(1))
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds=true; inSampleSize=1 }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
+            require(options.outWidth>0 && options.outHeight>0)
+            options.inJustDecodeBounds=false
+            while (max(options.outWidth,options.outHeight)/options.inSampleSize>1400) options.inSampleSize*=2
+            checkNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) })
+        }
+        return crop(input,wide)
+    }
+
+    fun crop(input: Bitmap, wide: Boolean): String {
+        val w=width(wide)
+        val h=height(wide)
+        val scale=max(w.toFloat()/input.width,h.toFloat()/input.height)
+        val rect=RectF(0f,0f,input.width*scale,input.height*scale)
+        rect.offset((w-rect.width())/2,(h-rect.height())/2)
+        val output=createBitmap(w,h)
+        Canvas(output).drawBitmap(input,null,rect,Paint(Paint.FILTER_BITMAP_FLAG))
+        val bytes=ByteArrayOutputStream()
+        check(output.compress(Bitmap.CompressFormat.JPEG,88,bytes))
+        return Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP)
+    }
+
+    // Running sums keep the cost independent of radius. Two separable passes soften hard edges.
+    private fun soften(source: Bitmap, radius: Int): Bitmap {
+        if (radius == 0) return source
+        val w=source.width
+        val h=source.height
+        val data=IntArray(w*h)
+        val tmp=IntArray(w*h)
+        source.getPixels(data,0,w,0,0,w,h)
+        fun pass(src: IntArray, dst: IntArray, length: Int, lines: Int, stride: Int, step: Int) {
+            val n=radius*2+1
+            for (line in 0 until lines) {
+                val base=line*step
+                var red=0
+                var green=0
+                var blue=0
+                for (j in -radius..radius) {
+                    val px=src[base+j.coerceIn(0,length-1)*stride]
+                    red+=Color.red(px)
+                    green+=Color.green(px)
+                    blue+=Color.blue(px)
+                }
+                for (j in 0 until length) {
+                    dst[base+j*stride]=Color.rgb(red/n,green/n,blue/n)
+                    val a=src[base+max(0,j-radius)*stride]
+                    val b=src[base+min(length-1,j+radius+1)*stride]
+                    red+=Color.red(b)-Color.red(a)
+                    green+=Color.green(b)-Color.green(a)
+                    blue+=Color.blue(b)-Color.blue(a)
+                }
+            }
+        }
+        repeat(2) {
+            pass(data,tmp,w,h,1,w)
+            pass(tmp,data,h,w,w,1)
+        }
+        return Bitmap.createBitmap(data,w,h,Bitmap.Config.ARGB_8888)
+    }
+
+    fun render(look: WidgetLook, wide: Boolean): Bitmap {
+        val w=width(wide)
+        val h=height(wide)
+        val alpha=look.frost.coerceIn(0,100)
+        val photo=look.photo?.let {
+            val bytes=Base64.decode(it,Base64.NO_WRAP)
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+        }?.let { soften(it,(look.blur.coerceIn(0,100)*.36f).roundToInt()) }
+        val result=createBitmap(w,h)
+        val canvas=Canvas(result)
+        val rect=RectF(1f,1f,w-1f,h-1f)
+        val radius=h*.155f
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (photo!=null) {
+            paint.shader=BitmapShader(photo,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(rect,radius,radius,paint)
+        }
+        val a=if (photo==null) 105+alpha*137/100 else 88+alpha*95/100
+        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),
+            Color.argb(a,48,51,59),Color.argb(a+13,18,21,28),Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect,radius,radius,paint)
+        paint.shader=null
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=1.4f
+        paint.color=0x78ffffff
+        canvas.drawRoundRect(rect,radius,radius,paint)
+        return result
+    }
+}

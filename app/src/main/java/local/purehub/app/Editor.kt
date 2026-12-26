@@ -97,35 +97,8 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
             }
         }
         if (!first) TextButton(onClick = cancel, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Отмена") }
-        else Text("Данные хранятся только на этом устройстве. При удалении приложения история будет потеряна.",
+        else BackupControls(first = true)
+        if (first) Text("Перед удалением приложения сохраните копию в настройках.",
             color = secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 6.dp))
-    }
-}
-
-@Composable
-fun WidgetSetup(prefs: Prefs, widgetId: Int, configureHabits: () -> Unit, save: (List<String>) -> Unit) {
-    var selected by rememberSaveable(widgetId) {
-        mutableStateOf<List<String>>(ArrayList(prefs.rows(widgetId).map { it.id }.ifEmpty { prefs.active.take(2).map { it.id } }))
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        TopBar()
-        Heading("Счётчики виджета")
-        if (prefs.active.isEmpty()) {
-            Text("Чтобы добавить виджет, включи хотя бы один счётчик.")
-            Primary("Выбрать счётчик", action = configureHabits)
-        } else {
-            Text("Выбери одну или две привычки для этого виджета.", color = secondary)
-            Spacer(Modifier.height(20.dp))
-            Panel {
-                prefs.active.forEachIndexed { i, habit ->
-                    if (i > 0) Rule()
-                    Option(habit.kind.mark, habit.kind.label, checked = habit.id in selected,
-                        enabled = selected.size < 2 || habit.id in selected, toggle = { on ->
-                            selected = ArrayList(if (on) selected + habit.id else selected - habit.id)
-                        })
-                }
-            }
-            Primary("Сохранить", selected.size in 1..2) { save(selected.toList()) }
-        }
     }
 }

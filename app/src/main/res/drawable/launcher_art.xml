@@ -1,0 +1,6 @@
+<layer-list android:paddingMode="stack" xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><inset android:insetLeft="23%" android:insetRight="23%" android:insetTop="21%" android:insetBottom="25%">
+        <bitmap android:src="@drawable/art" android:gravity="fill" android:filter="true"/>
+    </inset></item>
+    <item android:drawable="@drawable/badges"/>
+</layer-list>

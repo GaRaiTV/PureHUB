@@ -23,6 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 enum class Mark(val svg: String) {
+    Info("M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 M12 11 V17 M12 7 V7.3"),
+    Code("M7 7L2 12L7 17 M17 7L22 12L17 17 M14 4L10 20"),
+    Mail("M2 5H22V19H2Z M2 6L12 13L22 6"),
+    Widget("M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z"),
+    Export("M12 16 V3 M7 8 L12 3 L17 8 M4 14 V21 H20 V14"),
+    Import("M12 3 V16 M7 11 L12 16 L17 11 M4 14 V21 H20 V14"),
     Home("M3 10 L12 2 L21 10 V21 H15 V14 H9 V21 H3 Z"),
     Cup("M6 3 H18 Q18 15 12 15 Q6 15 6 3 Z M6 5 H2 Q2 12 8 12 M18 5 H22 Q22 12 16 12 M12 15 V19 M7 22 Q7 19 12 19 Q17 19 17 22 Z"),
     Gear("M10 2 H14 L15 5 L17 6 L20 5 L22 9 L20 11 V13 L22 15 L20 19 L17 18 L15 19 L14 22 H10 L9 19 L7 18 L4 19 L2 15 L4 13 V11 L2 9 L4 5 L7 6 L9 5 Z M15.5 12 A3.5 3.5 0 1 0 8.5 12 A3.5 3.5 0 1 0 15.5 12"),
@@ -131,34 +137,6 @@ fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp, top = 15.dp, bottom = 8.dp).semantics { heading() })
 
 enum class Tab(val label: String, val icon: Mark) {
-    Home("Главная", Mark.Home), Awards("Награды", Mark.Cup), Settings("Настройки", Mark.Gear)
-}
-
-@Composable
-fun Dock(selected: Tab, change: (Tab) -> Unit) {
-    val tap = pulse()
-    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(stiffness = 430f), label = "Вкладка")
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)
-        .shadow(10.dp, CircleShape).background(plate)
-        .border(1.dp, track, CircleShape).padding(5.dp)) {
-        val step = maxWidth / 3
-        val labelSize = with(LocalDensity.current) { minOf(13.sp.toDp(), step / 6.1f).toSp() }
-        Box(Modifier.matchParentSize()) {
-            Box(Modifier.offset { IntOffset((step * position).roundToPx(), 0) }.fillMaxHeight().width(step).clip(CircleShape).background(track))
-        }
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            Tab.entries.forEach { tab ->
-                val active = selected == tab
-                val color = if (active) accent else ink
-                Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(CircleShape)
-                    .selectable(active, role = Role.Tab) { if (!active) { tap(); change(tab) } }
-                    .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    Glyph(tab.icon, 22.dp, color, active)
-                    Text(tab.label, fontSize = labelSize, lineHeight = labelSize * 1.24f, fontWeight = FontWeight.Medium,
-                        color = color, textAlign = TextAlign.Center)
-                }
-            }
-        }
-    }
+    Home("Главная", Mark.Home), Awards("Награды", Mark.Cup),
+    Settings("Настройки", Mark.Gear), About("Инфо", Mark.Info)
 }

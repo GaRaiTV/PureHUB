@@ -69,7 +69,7 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
 }
 
 @Composable
-fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, notify: () -> Unit) {
+fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom: Dp = 0.dp, notify: () -> Unit) {
     var privacy by rememberSaveable { mutableStateOf(false) }
     var themes by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -94,11 +94,14 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, notify:
             Option(Mark.Moon, "Тема", p.theme.label, action = { themes = true })
             Rule()
             Option(Mark.Phone, "Виброотклик", checked = p.haptic, toggle = { on -> save { it.copy(haptic = on) } })
+            if (bottom > 0.dp) { Rule(); WidgetSettings(p) }
         }
+        Section("Резервная копия")
+        BackupControls()
         TextButton(onClick = { privacy = true }) { Text("Политика конфиденциальности") }
         Text("PureHUB — личный дневник. Приложение не является медицинским изделием, не ставит диагнозов и не назначает лечение. По вопросам здоровья обращайтесь к врачу.",
             color = secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 6.dp))
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(bottom + 12.dp))
     }
     if (privacy) {
         val context = LocalContext.current

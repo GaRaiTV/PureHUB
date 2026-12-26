@@ -7,7 +7,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.Build
-import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -80,19 +79,20 @@ class Wake : BroadcastReceiver() {
 open class HubWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         async(context) { prefs ->
-            val defaults = prefs.active.take(2).map { it.id }
+            val defaults = prefs.active.take(3).map { it.id }
             if (defaults.isEmpty()) prefs else prefs.copy(widgets = prefs.widgets +
                 ids.filterNot { it in prefs.widgets }.associateWith { defaults })
         }
     }
     override fun onDeleted(context: Context, ids: IntArray) {
-        async(context) { it.copy(widgets = it.widgets - ids.toSet()) }
+        async(context) { it.copy(widgets = it.widgets - ids.toSet(), looks = it.looks - ids.toSet()) }
     }
 }
 class Wide : HubWidget()
 class Square : HubWidget()
 
-fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant): RemoteViews {
+fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant,
+                        preview: android.graphics.Bitmap? = null): RemoteViews {
     val rows = prefs.rows(id)
     if (rows.isEmpty()) {
         val configure = Intent(this, MainActivity::class.java).setAction(CONFIGURE)
@@ -101,17 +101,35 @@ fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant): Rem
             setOnClickPendingIntent(R.id.pick, PendingIntent.getActivity(this@widgetViews, id, configure, FLAGS))
         }
     }
+    val look = prefs.looks[id] ?: WidgetLook()
+    val backdrop = preview ?: WidgetGlass.render(look,wide)
+    if (rows.size == 1) {
+        val h = rows.single()
+        val n = h.fullDays(now)
+        return RemoteViews(packageName, if (wide) R.layout.one_wide else R.layout.one_square).apply {
+            setImageViewBitmap(R.id.frost,backdrop)
+            setTextViewText(R.id.name1, h.kind.label)
+            setTextViewText(R.id.days1, if (wide) daysText(n) else n.toString())
+            setTextViewText(R.id.detail, if (wide) h.dateLabel else unitDays(n))
+            setContentDescription(R.id.row1, listOfNotNull(h.kind.label, daysText(n), h.dateLabel.takeIf { wide }).joinToString(", "))
+            if (preview == null) setOnClickPendingIntent(R.id.row1, openPage(h.id))
+        }
+    }
     return RemoteViews(packageName, if (wide) R.layout.wide else R.layout.square).apply {
-        setViewVisibility(R.id.row2, if (rows.size == 1) View.GONE else View.VISIBLE)
+        setImageViewBitmap(R.id.frost,backdrop)
+        setViewVisibility(R.id.row3, if (rows.size==3) android.view.View.VISIBLE else android.view.View.GONE)
+        val rowIds = intArrayOf(R.id.row1,R.id.row2,R.id.row3)
+        val names = intArrayOf(R.id.name1,R.id.name2,R.id.name3)
+        val counts = intArrayOf(R.id.days1,R.id.days2,R.id.days3)
+        val dates = intArrayOf(R.id.date1,R.id.date2,R.id.date3)
         rows.forEachIndexed { index, habit ->
-            val first = index == 0
-            val row = if (first) R.id.row1 else R.id.row2
+            val row = rowIds[index]
             val days = daysText(habit.fullDays(now))
-            setTextViewText(if (first) R.id.name1 else R.id.name2, habit.kind.label)
-            setTextViewText(if (first) R.id.days1 else R.id.days2, days)
-            if (wide) setTextViewText(if (first) R.id.date1 else R.id.date2, habit.dateLabel)
+            setTextViewText(names[index], habit.kind.label)
+            setTextViewText(counts[index], days)
+            if (wide) setTextViewText(dates[index], habit.dateLabel)
             setContentDescription(row, listOfNotNull(habit.kind.label, days, habit.dateLabel.takeIf { wide }).joinToString(", "))
-            setOnClickPendingIntent(row, openPage(habit.id))
+            if (preview == null) setOnClickPendingIntent(row, openPage(habit.id))
         }
     }
 }

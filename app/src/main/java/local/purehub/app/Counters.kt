@@ -1,6 +1,10 @@
 package local.purehub.app
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.*
@@ -59,25 +63,39 @@ fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) ->
                 select(pages[index].id)
             }
         }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 18.dp,
+        val glide = remember { tween<Float>(390, easing = FastOutSlowInEasing) }
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 4.dp,
+            flingBehavior = PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
             verticalAlignment = Alignment.Top) { page ->
             val habit = pages[page]
             val now = liveTime(clock, page == pager.currentPage)
             val progress = remember(habit, now.epochSecond) { habit.progress(now) }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            Column(Modifier.fillMaxSize().graphicsLayer {
+                val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
+                val travel = offset.absoluteValue
+                alpha = 1f - .68f*travel
+                scaleX = 1f - .115f*travel
+                scaleY = scaleX
+                translationX = size.width * .055f * offset
+            }.verticalScroll(rememberScrollState()).padding(top=8.dp, bottom=DockSpace),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(0.dp, BiasAlignment.Vertical(-.5f))) {
-                Ring(habit, now, progress)
+                Box(Modifier.graphicsLayer {
+                    translationX = size.width * .09f * (pager.currentPage - page + pager.currentPageOffsetFraction)
+                }, contentAlignment=Alignment.Center) { Ring(habit, now, progress) }
                 if (pages.size > 1) {
                     Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
                         pages.forEachIndexed { i, h ->
-                            Box(Modifier.size(20.dp).clickable {
-                                scope.launch { pager.animateScrollToPage(i) }
+                            Box(Modifier.size(29.dp).clickable {
+                                scope.launch { pager.animateScrollToPage(i, animationSpec=glide) }
                             }.semantics {
                                 contentDescription = h.kind.label
                                 selected = page == i
                             }, contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(10.dp).background(if (i == page) accent else ink.copy(.18f), CircleShape))
+                                val weight = 1f - (pager.currentPage + pager.currentPageOffsetFraction - i)
+                                    .absoluteValue.coerceAtMost(1f)
+                                Box(Modifier.size((8f+10f*weight).dp,8.dp)
+                                    .background(lerp(ink.copy(.18f),accent,weight),CircleShape))
                             }
                         }
                     }
@@ -131,13 +149,14 @@ private fun Ring(habit: Habit, now: Instant, progress: Progress) {
             if (fraction > 0f) drawArc(fg, -90f, fraction.coerceIn(0f,1f) * 360, false, style = stroke)
         }
         val digits = days.toString().length
-        val large = spAt(min(.365f, 1.30f / digits) / scale)
+        val large = spAt(min(.33f, 1.19f / digits) / scale)
         val text = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), textAlign = TextAlign.Center)
         Column(horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.offset(y = (d * .012f).dp)) {
             Text(habit.kind.label, style = text, fontWeight = FontWeight.Medium, color = secondary, fontSize = spAt(.072f))
-            Box(Modifier.height((d * .35f).dp), contentAlignment = Alignment.Center) {
-                Text(days.toString(), style = text, fontSize = large, fontWeight = FontWeight.Black,
+            Box(contentAlignment = Alignment.Center) {
+                Text(days.toString(), style = text, fontSize = large,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.counter)),
                     letterSpacing = (-.042).em, maxLines = 1, softWrap = false)
             }
             Text(unitDays(days), style = text, fontWeight = FontWeight.Bold, fontSize = spAt(.087f))
@@ -171,7 +190,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
     val days = habit.fullDays(now)
     var menu by remember { mutableStateOf(false) }
     val tap = pulse()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
         Heading("Награды")
         Box {
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate)

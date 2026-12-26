@@ -47,6 +47,9 @@ data class Habit(
 }
 
 @Serializable
+data class WidgetLook(val frost: Int = 60, val photo: String? = null, val blur: Int = 45)
+
+@Serializable
 data class Prefs(
     val version: Int = 1,
     val ready: Boolean = false,
@@ -60,15 +63,20 @@ data class Prefs(
     val scheduled: Long? = null,
     val scheduledZone: String? = null,
     val sentDates: Set<String> = emptySet(),
-    val widgets: Map<Int, List<String>> = emptyMap()
+    val widgets: Map<Int, List<String>> = emptyMap(),
+    val looks: Map<Int, WidgetLook> = emptyMap()
 ) {
     val active get() = habits.filter { it.active }
     val summary get() = active.filter { it.inSummary }
     fun update(h: Habit) = copy(habits = habits.map { if (it.id == h.id) h else it })
     fun choose(id: String) = copy(selected = active.find { it.id == id }?.id ?: active.firstOrNull()?.id ?: selected)
+    fun configure(id: Int, selection: List<String>, look: WidgetLook): Prefs {
+        val ids = selection.distinct().filter { key -> active.any { it.id == key } }.take(3)
+        return copy(widgets=widgets + (id to ids), looks=looks + (id to look.copy(frost=look.frost.coerceIn(0,100), blur=look.blur.coerceIn(0,100))))
+    }
     fun rows(widget: Int): List<Habit> {
-        val ids = widgets[widget] ?: active.take(2).map { it.id }
-        return ids.distinct().mapNotNull { id -> active.find { it.id == id } }.take(2)
+        val ids = widgets[widget] ?: active.take(3).map { it.id }
+        return ids.distinct().mapNotNull { id -> active.find { it.id == id } }.take(3)
     }
 }
 
