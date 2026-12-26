@@ -12,20 +12,20 @@
                 android:layout_width="0dp" android:layout_weight="1.13" android:layout_height="match_parent">
                 <TextView android:id="@+id/name1" android:text="@string/preview_alcohol"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="55"
-                    android:gravity="start|bottom" android:fontFamily="sans-serif" android:textColor="#FFFFFF"
+                    android:gravity="start|bottom" android:textColor="#FFFFFF"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="18sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="18sp" android:autoSizeStepGranularity="1dp"/>
                 <TextView android:id="@+id/date1" android:text="@string/preview_a_start"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="45"
-                    android:gravity="start|top" android:fontFamily="sans-serif" android:textColor="#E8E9EE"
+                    android:gravity="start|top" android:textColor="#E8E9EE"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="13sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="1dp"/>
             </LinearLayout>
             <TextView android:id="@+id/days1" android:text="@string/preview_a_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-                android:gravity="end|center_vertical" android:fontFamily="sans-serif-light" android:textColor="#FFFFFF"
+                android:gravity="end|center_vertical" android:textColor="#FFFFFF"
                 android:includeFontPadding="false" android:maxLines="1" android:textSize="30sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                 android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1dp"/>
@@ -37,20 +37,20 @@
                 android:layout_width="0dp" android:layout_weight="1.13" android:layout_height="match_parent">
                 <TextView android:id="@+id/name2" android:text="@string/preview_smoke"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="55"
-                    android:gravity="start|bottom" android:fontFamily="sans-serif" android:textColor="#FFFFFF"
+                    android:gravity="start|bottom" android:textColor="#FFFFFF"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="18sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="18sp" android:autoSizeStepGranularity="1dp"/>
                 <TextView android:id="@+id/date2" android:text="@string/preview_b_start"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="45"
-                    android:gravity="start|top" android:fontFamily="sans-serif" android:textColor="#E8E9EE"
+                    android:gravity="start|top" android:textColor="#E8E9EE"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="13sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="1dp"/>
             </LinearLayout>
             <TextView android:id="@+id/days2" android:text="@string/preview_b_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-                android:gravity="end|center_vertical" android:fontFamily="sans-serif-light" android:textColor="#FFFFFF"
+                android:gravity="end|center_vertical" android:textColor="#FFFFFF"
                 android:includeFontPadding="false" android:maxLines="1" android:textSize="30sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                 android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1dp"/>
@@ -62,20 +62,20 @@
                 android:layout_width="0dp" android:layout_weight="1.13" android:layout_height="match_parent">
                 <TextView android:id="@+id/name3"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="55"
-                    android:gravity="start|bottom" android:fontFamily="sans-serif" android:textColor="#FFFFFF"
+                    android:gravity="start|bottom" android:textColor="#FFFFFF"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="18sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="18sp" android:autoSizeStepGranularity="1dp"/>
                 <TextView android:id="@+id/date3"
                     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="45"
-                    android:gravity="start|top" android:fontFamily="sans-serif" android:textColor="#E8E9EE"
+                    android:gravity="start|top" android:textColor="#E8E9EE"
                     android:includeFontPadding="false" android:maxLines="1" android:textSize="13sp"
                     android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                     android:autoSizeMaxTextSize="13sp" android:autoSizeStepGranularity="1dp"/>
             </LinearLayout>
             <TextView android:id="@+id/days3"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-                android:gravity="end|center_vertical" android:fontFamily="sans-serif-light" android:textColor="#FFFFFF"
+                android:gravity="end|center_vertical" android:textColor="#FFFFFF"
                 android:includeFontPadding="false" android:maxLines="1" android:textSize="30sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7dp"
                 android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1dp"/>

@@ -16,18 +16,20 @@ import java.time.*
 
 @Serializable
 private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: Long?,
-                               val zone: String, val inSummary: Boolean)
+                               val zone: String, val inSummary: Boolean,
+                               val name: String = "", val scale: Scale = Scale.Days)
 @Serializable
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
-                            val minute: Int, val daily: Boolean, val awards: Boolean)
+                            val minute: Int, val daily: Boolean, val awards: Boolean,
+                            val countdown: Countdown? = null)
 
 object Backup {
-    private const val FORMAT = "PureHUB/1"
+    private const val FORMAT = "PureHUB/2"
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
-        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary) }
-        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards))
+        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale) }
+        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown))
             .encodeToByteArray()
     }
 
@@ -43,19 +45,31 @@ object Backup {
         require(size in 1..32768)
         val file = Json.decodeFromString<CopyFile>(bytes.decodeToString(0,size,true))
         val ids = Kind.entries.map { it.id }
-        require(file.format == FORMAT && file.minute in 0..1439 && file.selected in ids)
-        require(file.counters.map { it.id }.sorted() == ids.sorted())
+        val keys = file.counters.map { it.id }
+        require(file.format in setOf("PureHUB/1",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
+        if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
+        require(file.counters.count { it.enabled } <= MAX_COUNTERS)
+        file.countdown?.let { timer ->
+            require(validName(timer.title) && timer.begin in -2208988800L..253402300799L &&
+                timer.end in (timer.begin+1)..253402300799L)
+            ZoneId.of(timer.zone)
+        }
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
             ZoneId.of(row.zone)
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
-            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary)
+            if (row.id !in ids) {
+                require(row.id.matches(Regex("custom-[a-f0-9-]{36}")) && validName(row.name) && row.epoch!=null)
+            }
+            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale)
         }
-        return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,
+        require(habits.distinctBy { it.label.lowercase() }.size==habits.size)
+        return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
             haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards).choose(file.selected)
     }
 
-    fun restore(old: Prefs, copy: Prefs) = copy.copy(widgets=old.widgets, looks=old.looks, sentDates=old.sentDates)
+    fun restore(old: Prefs, copy: Prefs) = copy.copy(widgets=old.widgets, looks=old.looks, sentDates=old.sentDates, history=old.history, unread=old.unread)
 }
 
 @Composable
@@ -101,15 +115,16 @@ fun BackupControls(first: Boolean = false) {
         })
     }
     if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text("Сохранить копию?") },
-        text={ Text("Файл JSON содержит привычки, даты и настройки без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.") },
+        text={ Text("Файл JSON содержит счётчики, таймер, даты и настройки без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.") },
         confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text("Выбрать папку") } },
         dismissButton={ TextButton(onClick={ warning=false }) { Text("Отмена") } })
     pending?.let { copy ->
-        val summary = copy.habits.filter { it.epoch != null }.joinToString("\n") {
-            it.kind.nameRu + " · " + it.start.toLocalDate().readable() + if (it.active) "" else " (скрыт)"
+        val counters = copy.habits.filter { it.epoch != null }.joinToString("\n") {
+            it.settingName + " · " + it.start.toLocalDate().readable() + if (it.active) "" else " (скрыт)"
         }
+        val summary = counters + (copy.countdown?.let { "\nТаймер · ${it.title}" } ?: "")
         AlertDialog(onDismissRequest={ pending=null }, title={ Text("Восстановить копию?") },
-            text={ Text("$summary\n\nФайл заменит все счётчики и настройки. Проверьте разрешение на уведомления после переноса.") },
+            text={ Text("$summary\n\nФайл заменит все счётчики, таймер и настройки. Проверьте разрешение на уведомления после переноса.") },
             confirmButton={ TextButton(onClick={
                 pending=null
                 work("Не удалось завершить восстановление. Проверьте счётчики.") {

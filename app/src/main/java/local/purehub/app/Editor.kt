@@ -34,18 +34,40 @@ fun Primary(label: String, enabled: Boolean = true, action: () -> Unit) {
 }
 
 @Composable
-fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () -> Unit, apply: (List<Habit>) -> Unit) {
+fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () -> Unit, remove: (String) -> Unit, apply: (List<Habit>) -> Unit) {
     val first = !prefs.ready
     val context = LocalContext.current
     val style = pickerStyle()
-    val items = if (first) prefs.habits.take(2) else prefs.habits.filter { it.id == id }
+    val adding = id == NEW_COUNTER
+    val newId = rememberSaveable { "custom-" + java.util.UUID.randomUUID() }
+    val items = when {
+        first -> prefs.habits.take(2)
+        adding -> listOf(Habit(newId))
+        else -> prefs.habits.filter { it.id == id }
+    }
+    val custom = items.singleOrNull()?.custom == true
+    var name by rememberSaveable(id) { mutableStateOf(items.singleOrNull()?.name.orEmpty()) }
+    val duplicate = prefs.habits.any { it.id != id && it.label.equals(name.trim(),true) }
+    var askRemove by rememberSaveable { mutableStateOf(false) }
     var tried by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var checked by remember { mutableLongStateOf(clock.instant().epochSecond) }
     val values = mutableListOf<Habit>()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         TopBar(back = if (first) null else cancel)
-        Heading(if (first) "Выбери даты старта" else "Дата и время")
+        Heading(when { first -> "Выбери даты старта"; adding -> "Новый счётчик"; custom -> "Счётчик"; else -> "Дата и время" })
+        if (custom) {
+            OutlinedTextField(name, { if (it.length<=TITLE_LIMIT) name=it },
+                label={Text("Название")}, placeholder={Text("Например, «Без кофе»")},
+                singleLine=true, modifier=Modifier.fillMaxWidth(),
+                isError=duplicate || (tried && !validName(name.trim())),
+                supportingText={ Text(when {
+                    duplicate -> "Такое название уже есть"
+                    tried && !validName(name.trim()) -> "Введи название"
+                    else -> "${name.length} / $TITLE_LIMIT"
+                }) })
+            Spacer(Modifier.height(8.dp))
+        }
         Text(if (first) "По умолчанию отсчёт начинается в полночь. Нажми на дату или время, чтобы их изменить."
             else "Дату старта и годовщины считаем в исходном часовом поясе. Полный день — 24 часа.",
             color = secondary, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
@@ -61,9 +83,9 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
                 val local = date.atTime(minute / 60, minute % 60)
                 val candidate = ZonedDateTime.ofLocal(local, zone, old?.offset)
                 val invalid = candidate.toLocalDateTime() != local
-                if (!invalid) values.add(h.copy(enabled = first || enable || h.enabled,
+                if (!invalid) values.add(h.copy(enabled = first || enable || adding || h.enabled, name = name.trim(),
                     epoch = candidate.toEpochSecond(), zone = zoneName))
-                Section(h.kind.label)
+                Section(if (custom) "Начало отсчёта" else h.label)
                 Panel {
                     Option(Mark.Calendar, "Дата", date.readable(), action = {
                         DatePickerDialog(context, style, { _, year, month, d ->
@@ -91,11 +113,18 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
         Primary(if (first) "Начать отсчёт" else "Сохранить", !busy) {
             checked = clock.instant().epochSecond
             tried = true
-            if (values.isNotEmpty() && values.size == items.size && values.all { it.epoch!! <= checked }) {
+            if ((!custom || (validName(name.trim()) && !duplicate)) && values.isNotEmpty() && values.size == items.size && values.all { it.epoch!! <= checked }) {
                 busy = true
                 apply(values.toList())
             }
         }
+        if (custom && !adding) TextButton(onClick={ askRemove=true },modifier=Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Удалить счётчик",color=MaterialTheme.colorScheme.error)
+        }
+        if (askRemove) AlertDialog(onDismissRequest={ askRemove=false },title={Text("Удалить счётчик?")},
+            text={ Text("Дата старта и прогресс «${items.single().label}» будут удалены. Чтобы оставить данные, выключи счётчик в настройках.") },
+            confirmButton={ TextButton(onClick={ askRemove=false; remove(requireNotNull(id)) }) { Text("Удалить") } },
+            dismissButton={ TextButton(onClick={ askRemove=false }) { Text("Отмена") } })
         if (!first) TextButton(onClick = cancel, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Отмена") }
         else BackupControls(first = true)
         if (first) Text("Перед удалением приложения сохраните копию в настройках.",

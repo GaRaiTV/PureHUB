@@ -1,6 +1,13 @@
 package local.purehub.app
 
 import androidx.compose.animation.core.*
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.selection.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -31,13 +38,8 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.min
 
-val phrases = listOf("У тебя получается.", "Сегодня ты выбрал себя.",
-    "Каждый день имеет значение.", "Твой ритм. Твой результат.",
-    "Сегодня в твою пользу.", "Замечай даже маленькие победы.",
-    "Дай себе время.")
-
 @Composable
-private fun liveTime(clock: Clock, visible: Boolean): Instant {
+fun liveTime(clock: Clock, visible: Boolean): Instant {
     val owner = LocalLifecycleOwner.current
     val now by produceState(clock.instant(), visible, owner, clock) {
         if (visible) owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -51,7 +53,7 @@ private fun liveTime(clock: Clock, visible: Boolean): Instant {
 }
 
 @Composable
-fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) -> Unit, awards: (String) -> Unit) {
+fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, awards: (String) -> Unit) {
     val pages = prefs.active
     val tap = pulse()
     val scope = rememberCoroutineScope()
@@ -63,8 +65,8 @@ fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) ->
                 select(pages[index].id)
             }
         }
-        val glide = remember { tween<Float>(390, easing = FastOutSlowInEasing) }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 4.dp,
+        val glide = remember { tween<Float>(430, easing = FastOutSlowInEasing) }
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 0.dp,
             flingBehavior = PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
             verticalAlignment = Alignment.Top) { page ->
             val habit = pages[page]
@@ -73,23 +75,23 @@ fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) ->
             Column(Modifier.fillMaxSize().graphicsLayer {
                 val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
                 val travel = offset.absoluteValue
-                alpha = 1f - .68f*travel
-                scaleX = 1f - .115f*travel
-                scaleY = scaleX
-                translationX = size.width * .055f * offset
+                // Compress the outgoing page towards its outside edge. The incoming
+                // page expands into the free space at the same rate, tracking the finger.
+                scaleX = (1f-travel).coerceAtLeast(.001f)
+                scaleY = 1f - .20f * travel
+                translationX = size.width * .5f * offset
+                alpha = (1f - travel*travel).coerceIn(0f,1f)
             }.verticalScroll(rememberScrollState()).padding(top=8.dp, bottom=DockSpace),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(0.dp, BiasAlignment.Vertical(-.5f))) {
-                Box(Modifier.graphicsLayer {
-                    translationX = size.width * .09f * (pager.currentPage - page + pager.currentPageOffsetFraction)
-                }, contentAlignment=Alignment.Center) { Ring(habit, now, progress) }
+                Ring(habit,now)
                 if (pages.size > 1) {
                     Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
                         pages.forEachIndexed { i, h ->
                             Box(Modifier.size(29.dp).clickable {
                                 scope.launch { pager.animateScrollToPage(i, animationSpec=glide) }
                             }.semantics {
-                                contentDescription = h.kind.label
+                                contentDescription = h.label
                                 selected = page == i
                             }, contentAlignment = Alignment.Center) {
                                 val weight = 1f - (pager.currentPage + pager.currentPageOffsetFraction - i)
@@ -100,6 +102,7 @@ fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) ->
                         }
                     }
                 } else Spacer(Modifier.height(14.dp))
+                ScalePicker(habit,save)
                 Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Изменить дату и время") {
                     tap(); edit(habit.id)
                 }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -107,62 +110,121 @@ fun Home(prefs: Prefs, clock: Clock, select: (String) -> Unit, edit: (String) ->
                     Spacer(Modifier.width(12.dp))
                     Text(habit.dateLabel, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(3.dp))
                 Panel(onClick = { awards(habit.id) }) {
                     GoalLine(habit, progress, true)
                 }
                 Spacer(Modifier.height(12.dp))
-                val day = now.atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-                Panel {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(16.dp, 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(Mark.Sun, 39.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Text(phrases[Math.floorMod(day.toInt(), phrases.size)], fontSize = 17.sp,
-                            lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
+                Motivation(habit,now)
             }
         }
     }
 }
 
 @Composable
-private fun Ring(habit: Habit, now: Instant, progress: Progress) {
-    val bg = track
-    val fg = lime
-    val days = habit.fullDays(now)
-    val time = habit.timer(now)
-    BoxWithConstraints(Modifier.fillMaxWidth(.84f).widthIn(max = 370.dp).aspectRatio(1f)
-        .clearAndSetSemantics {
-            contentDescription = "${habit.kind.label}, ${daysText(days)}, $time"
-            progressBarRangeInfo = ProgressBarRangeInfo(progress.percent / 100f, 0f..1f)
-        }, contentAlignment = Alignment.Center) {
-        val d = maxWidth.value
-        val density = LocalDensity.current
-        val scale = min(density.fontScale, 1.12f)
-        fun spAt(factor: Float) = with(density) { (factor * d * scale).dp.toSp() }
-        val fraction = habit.elapsed(now).toFloat() / (progress.next.at.epochSecond - habit.start.toEpochSecond())
-        Canvas(Modifier.fillMaxSize().padding((d * .023f).dp)) {
-            val stroke = Stroke(size.width * .04f, cap = StrokeCap.Round)
-            drawCircle(bg, style = stroke)
-            if (fraction > 0f) drawArc(fg, -90f, fraction.coerceIn(0f,1f) * 360, false, style = stroke)
-        }
-        val digits = days.toString().length
-        val large = spAt(min(.33f, 1.19f / digits) / scale)
-        val text = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), textAlign = TextAlign.Center)
-        Column(horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.offset(y = (d * .012f).dp)) {
-            Text(habit.kind.label, style = text, fontWeight = FontWeight.Medium, color = secondary, fontSize = spAt(.072f))
-            Box(contentAlignment = Alignment.Center) {
-                Text(days.toString(), style = text, fontSize = large,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.counter)),
-                    letterSpacing = (-.042).em, maxLines = 1, softWrap = false)
+private fun ScalePicker(h: Habit,save: Save) {
+    val tap = pulse()
+    Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate).padding(3.dp)
+        .selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
+        Scale.entries.forEach { scale ->
+            val chosen=scale==h.scale
+            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(190),label="Единица")
+            BoxWithConstraints(Modifier.weight(1f).heightIn(min=36.dp).clip(CircleShape)
+                .background(bg).selectable(chosen,role=Role.RadioButton) {
+                    if(!chosen) {
+                        tap()
+                        save { p -> p.habits.find { it.id==h.id }?.let { p.update(it.copy(scale=scale)) } ?: p }
+                    }
+                },contentAlignment=Alignment.Center) {
+                Text(scale.title, maxLines=1, fontWeight=FontWeight.Medium,
+                    fontSize=with(LocalDensity.current){minOf(15.sp.toDp(),maxWidth/4.55f).toSp()},
+                    color=if(chosen) MaterialTheme.colorScheme.onPrimary else ink)
             }
-            Text(unitDays(days), style = text, fontWeight = FontWeight.Bold, fontSize = spAt(.087f))
-            Spacer(Modifier.height((d * .022f).dp))
-            Text(time, style = text.copy(fontFeatureSettings = "tnum"), color = secondary,
-                fontSize = spAt(.074f), fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun Arc(fraction: Float) {
+    val bg=track
+    val fg=lime
+    Canvas(Modifier.fillMaxSize()) {
+        val thickness=size.minDimension*.039f
+        val stroke=Stroke(thickness,cap=StrokeCap.Round)
+        val inset=thickness/2+1f
+        val r=size.minDimension/2-inset
+        drawCircle(bg,radius=r,style=stroke)
+        if(fraction>=1f) drawCircle(fg,radius=r,style=stroke)
+        else if(fraction>0f) drawArc(fg,-90f,360f*fraction,false,
+            topLeft=androidx.compose.ui.geometry.Offset(inset,inset),
+            size=androidx.compose.ui.geometry.Size(2*r,2*r),style=stroke)
+    }
+}
+
+// Measure the device's actual glyph metrics, including its accessibility font scale.
+// A large or unusually wide system face shrinks only when it would exceed its slot.
+@Composable
+fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontWeight,
+           tint: Color, lines: Int = 1, digits: Boolean = false) {
+    val density=LocalDensity.current
+    val measure=rememberTextMeasurer()
+    val style=TextStyle(fontFamily=FontFamily.Default,fontWeight=weight,textAlign=TextAlign.Center,
+        platformStyle=PlatformTextStyle(includeFontPadding=false),
+        fontFeatureSettings=if(digits) "tnum" else null)
+    val maxW=with(density){width.roundToPx()}
+    val maxH=with(density){height.roundToPx()}
+    val size=remember(text,style,maxW,maxH,density,measure,desired,lines) {
+        var candidate=desired.value
+        for(i in 0..35) {
+            val result=measure.measure(text,style.copy(fontSize=candidate.sp),maxLines=lines,
+                softWrap=lines>1,constraints=Constraints(maxWidth=maxW))
+            if(!result.hasVisualOverflow && result.size.height<=maxH) break
+            candidate*=.94f
+        }
+        candidate.sp
+    }
+    Text(text,Modifier.width(width),style=style,color=tint,fontSize=size,maxLines=lines,softWrap=lines>1)
+}
+
+@Composable
+private fun Ring(habit: Habit, now: Instant) {
+    val reading=habit.reading(now)
+    val n=reading.count
+    val unit=habit.scale.unit(n)
+    BoxWithConstraints(Modifier.widthIn(max=354.dp).fillMaxWidth(.82f).aspectRatio(1f)
+        .clearAndSetSemantics {
+            contentDescription="${habit.label}, $n $unit, ${reading.detail}"
+            progressBarRangeInfo=ProgressBarRangeInfo(reading.fraction,0f..1f)
+        },contentAlignment=Alignment.Center) {
+        val d=maxWidth
+        Arc(reading.fraction)
+        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            Fitted(habit.label,d*.65f,d*.128f,(d.value*.072f).sp,FontWeight.Medium,secondary,lines=2)
+            Spacer(Modifier.height(d*.018f))
+            Fitted(n.toString(),d*.82f,d*.393f,(d.value*.345f).sp,FontWeight.Black,ink,digits=true)
+            Fitted(unit,d*.69f,d*.11f,(d.value*.083f).sp,FontWeight.SemiBold,ink)
+            Spacer(Modifier.height(d*.017f))
+            Fitted(reading.detail,d*.59f,d*.09f,(d.value*.069f).sp,FontWeight.Medium,secondary,digits=true)
+        }
+    }
+}
+
+@Composable
+private fun Motivation(h: Habit, now: Instant) {
+    val day=now.atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+    val notes=h.notes()
+    var shift by rememberSaveable(h.id) { mutableIntStateOf(0) }
+    val index=Math.floorMod(day+shift+(if(h.custom) h.id.hashCode() else 0),notes.size.toLong()).toInt()
+    Panel(onClick={ shift=(shift+1)%notes.size }) {
+        Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal=14.dp,vertical=11.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Glyph(Mark.Sun,32.dp)
+            Spacer(Modifier.width(12.dp))
+            Crossfade(notes[index],modifier=Modifier.weight(1f),animationSpec=tween(230),label="Фраза дня") { line ->
+                Text(line,fontSize=16.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.semantics { contentDescription="Следующая фраза" }) { Glyph(Mark.Refresh,18.dp,secondary) }
         }
     }
 }
@@ -196,12 +258,12 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate)
                 .clickable(role = Role.Button) { tap(); menu = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(habit.kind.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text(habit.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
                 Glyph(Mark.Down, 21.dp)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = plate) {
                 prefs.active.forEach { h ->
-                    DropdownMenuItem(text = { Text(h.kind.label, color = if (h == habit) accent else ink) },
+                    DropdownMenuItem(text = { Text(h.label, color = if (h == habit) accent else ink) },
                         onClick = { tap(); menu = false; select(h.id) })
                 }
             }

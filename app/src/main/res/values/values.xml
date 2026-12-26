@@ -6,7 +6,6 @@
     <string name="wide_desc">До трёх счётчиков с датами начала</string>
     <string name="square_desc">До трёх счётчиков без дат</string>
     <style name="PureHUBTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#0868F5</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

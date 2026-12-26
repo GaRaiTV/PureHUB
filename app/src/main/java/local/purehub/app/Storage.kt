@@ -70,7 +70,10 @@ class HubApp : Application() {
             }
             schedule(result.wake)
             drawWidgets(result.prefs, now)
-            if (allowed) result.deliveries.forEach { post(it) }
+            if (allowed && result.deliveries.isNotEmpty()) {
+                val published = result.deliveries.filter { post(it) }
+                if (published.isNotEmpty()) store.updateData { it.record(published,now) }
+            }
             error.value = false
             true
         } catch (_: IOException) {

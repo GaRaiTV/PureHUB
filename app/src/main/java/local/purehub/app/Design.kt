@@ -23,6 +23,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 enum class Mark(val svg: String) {
+    Plus("M4 12H20 M12 4V20"),
+    Refresh("M20 10A8 8 0 1 0 19 16 M20 4V10H14"),
+    Timer("M12 6A8 8 0 1 0 12 22A8 8 0 0 0 12 6 M9 2H15 M12 2V6 M18 8L20 6 M12 14L15 10"),
     Info("M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 M12 11 V17 M12 7 V7.3"),
     Code("M7 7L2 12L7 17 M17 7L22 12L17 17 M14 4L10 20"),
     Mail("M2 5H22V19H2Z M2 6L12 13L22 6"),
@@ -57,6 +60,7 @@ val Kind.mark get() = when (this) {
     Kind.Smoke -> Mark.Smoke
     Kind.Sugar -> Mark.Cake
 }
+val Habit.mark get() = kind?.mark ?: Mark.Star
 val badges = listOf(Mark.Sprout, Mark.Sun, Mark.Star, Mark.Medal, Mark.Gem, Mark.Laurels, Mark.Crown)
 
 @Composable
@@ -109,7 +113,7 @@ fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @C
 }
 
 @Composable
-fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null) {
+fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null, unread: Boolean = false, add: (() -> Unit)? = null) {
     val tap = pulse()
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Назад" }) {
@@ -117,11 +121,19 @@ fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null) {
         }
         Text(stringResource(R.string.app_name), fontSize = 28.sp, fontWeight = FontWeight.Bold,
             letterSpacing = (-0.8).sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        if (add!=null) {
+            IconButton(onClick={ tap(); add() },modifier=Modifier.semantics { contentDescription="Новый счётчик" }) {
+                Glyph(Mark.Plus,25.dp)
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         if (onBell != null) {
             Box(Modifier.size(48.dp).shadow(4.dp, CircleShape).background(plate)
                 .clickable(role = Role.Button) { tap(); onBell() }
-                .semantics { contentDescription = "Настройки уведомлений" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = "История уведомлений" }, contentAlignment = Alignment.Center) {
                 Glyph(Mark.Bell, 25.dp)
+                if (unread) Box(Modifier.offset(9.dp,(-9).dp).size(10.dp).background(accent,CircleShape)
+                    .border(1.dp,plate,CircleShape))
             }
         }
     }
@@ -138,5 +150,5 @@ fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
 
 enum class Tab(val label: String, val icon: Mark) {
     Home("Главная", Mark.Home), Awards("Награды", Mark.Cup),
-    Settings("Настройки", Mark.Gear), About("Инфо", Mark.Info)
+    Timer("Таймер", Mark.Timer), Settings("Настройки", Mark.Gear), About("Инфо", Mark.Info)
 }

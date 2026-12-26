@@ -40,7 +40,7 @@ fun WidgetSettings(prefs: Prefs) {
             if (widgets.isEmpty()) Text("Добавь виджет PureHUB на рабочий стол. Здесь можно будет изменить его фон и выбрать до трёх привычек.")
             widgets.forEachIndexed { i,(id,format) ->
                 if (i>0) Rule()
-                val names=prefs.rows(id).joinToString(", ") { it.kind.nameRu }
+                val names=prefs.rows(id).joinToString(", ") { it.settingName }
                 TextButton(onClick={
                     open=false
                     context.startActivity(Intent(context,MainActivity::class.java)
@@ -77,11 +77,11 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, wide: Boolean, configureHabits: ()
     val scope=rememberCoroutineScope()
     val base=prefs.looks[widgetId] ?: WidgetLook()
     var selected by rememberSaveable(widgetId) {
-        mutableStateOf<List<String>>(ArrayList(prefs.rows(widgetId).map { it.id }.ifEmpty { prefs.active.map { it.id } }))
+        mutableStateOf<List<String>>(ArrayList(prefs.rows(widgetId).map { it.id }.ifEmpty { prefs.active.take(3).map { it.id } }))
     }
     val active = prefs.active.map { it.id }
     LaunchedEffect(active) {
-        selected = ArrayList(selected.filter { it in active }.ifEmpty { active })
+        selected = ArrayList(selected.filter { it in active }.ifEmpty { active.take(3) })
     }
     var frost by rememberSaveable(widgetId) { mutableIntStateOf(base.frost) }
     var photo by rememberSaveable(widgetId) { mutableStateOf(base.photo) }
@@ -130,11 +130,14 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, wide: Boolean, configureHabits: ()
         Panel {
             prefs.active.forEachIndexed { i,habit ->
                 if (i>0) Rule()
-                Option(habit.kind.mark,habit.kind.label,checked=habit.id in selected,toggle={ on ->
+                Option(habit.mark,habit.label,checked=habit.id in selected,
+                    enabled=habit.id in selected || selected.size<3, toggle={ on ->
                     selected=ArrayList(if(on) selected+habit.id else selected-habit.id)
                 })
             }
         }
+        if (prefs.active.size>3 && selected.size==3) Text("Чтобы заменить строку, сначала отключи один счётчик.",
+            modifier=Modifier.padding(8.dp),color=secondary,fontSize=14.sp)
         if (prefs.active.size<3) TextButton(onClick=configureHabits) { Text("Включить другие привычки") }
         Section("Фон виджета")
         Panel {

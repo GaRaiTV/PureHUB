@@ -74,11 +74,12 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
     var themes by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Heading("Настройки")
-        Section("Счётчики")
+        Section("Счётчики · ${p.active.size} из $MAX_COUNTERS")
         Panel {
             p.habits.forEachIndexed { i, habit ->
                 if (i > 0) Rule()
-                Option(habit.kind.mark, habit.kind.nameRu, checked = habit.active,
+                Option(habit.mark, habit.settingName, checked = habit.active,
+                    enabled = habit.active || p.active.size < MAX_COUNTERS,
                     action = { editor(habit.id, false) }, toggle = { enabled ->
                         if (habit.epoch == null && enabled) editor(habit.id, true)
                         else save { old ->
@@ -86,7 +87,15 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
                         }
                     })
             }
+            if (p.canAdd) {
+                Rule()
+                Option(Mark.Plus,"Добавить счётчик",action={ editor(NEW_COUNTER,true) })
+            }
         }
+        if (!p.canAdd) Text(if (p.active.size==MAX_COUNTERS)
+            "Можно включить пять счётчиков. Чтобы выбрать другой, выключи один из активных."
+            else "Уже сохранено пять своих счётчиков. Чтобы добавить новый, удали один из них.",
+            modifier=Modifier.padding(8.dp),fontSize=14.sp,color=secondary)
         Section("Уведомления")
         Notifications(p, save, notify)
         Section("Оформление")
@@ -169,7 +178,7 @@ fun Notifications(p: Prefs, save: Save, details: (() -> Unit)? = null) {
             timeDialog(context, style, p.minute) { minute -> save { it.copy(minute = minute) } }
         })
         Rule()
-        Option(Mark.Cup, "Награды", checked = p.awards, toggle = { toggle("awards", it) })
+        Option(Mark.Cup, "Поздравления", checked = p.awards, toggle = { toggle("awards", it) })
         if (details != null) {
             Rule()
             Option(Mark.Gear, "Состав сводки", action = details)
@@ -181,7 +190,7 @@ fun Notifications(p: Prefs, save: Save, details: (() -> Unit)? = null) {
         else Panel {
             p.active.forEachIndexed { i, h ->
                 if (i > 0) Rule()
-                Option(h.kind.mark, h.kind.label, checked = h.inSummary, toggle = { on ->
+                Option(h.mark, h.label, checked = h.inSummary, toggle = { on ->
                     save { old -> old.update(old.habits.first { it.id == h.id }.copy(inSummary = on)) }
                 })
             }

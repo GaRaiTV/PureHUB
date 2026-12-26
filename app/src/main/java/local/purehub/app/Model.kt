@@ -5,7 +5,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val ru = Locale("ru", "RU")
+val ru = Locale.forLanguageTag("ru-RU")
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", ru)
 fun LocalDate.readable(): String = format(dateFormat)
 fun Int.clockText(): String = "%02d:%02d".format(Locale.ROOT, this / 60, this % 60)
@@ -35,9 +35,14 @@ data class Habit(
     val zone: String = "UTC",
     val inSummary: Boolean = true,
     // High-water marks belong to individual starts, including starts restored after edits.
-    val credited: Map<String, Int> = emptyMap()
+    val credited: Map<String, Int> = emptyMap(),
+    val name: String = "",
+    val scale: Scale = Scale.Days
 ) {
-    val kind get() = Kind.entries.first { it.id == id }
+    val kind get() = Kind.entries.firstOrNull { it.id == id }
+    val custom get() = kind == null
+    val label get() = kind?.label ?: name
+    val settingName get() = kind?.nameRu ?: name
     val active get() = enabled && epoch != null
     val start get() = Instant.ofEpochSecond(requireNotNull(epoch)).atZone(ZoneId.of(zone))
     val dateLabel get() = "С " + start.toLocalDate().readable()
@@ -64,11 +69,24 @@ data class Prefs(
     val scheduledZone: String? = null,
     val sentDates: Set<String> = emptySet(),
     val widgets: Map<Int, List<String>> = emptyMap(),
-    val looks: Map<Int, WidgetLook> = emptyMap()
+    val looks: Map<Int, WidgetLook> = emptyMap(),
+    val countdown: Countdown? = null,
+    val history: List<Notice> = emptyList(),
+    val unread: Boolean = false
 ) {
     val active get() = habits.filter { it.active }
     val summary get() = active.filter { it.inSummary }
-    fun update(h: Habit) = copy(habits = habits.map { if (it.id == h.id) h else it })
+    val canAdd get() = active.size < MAX_COUNTERS && habits.count { it.custom } < MAX_COUNTERS
+    fun update(h: Habit): Prefs {
+        val old = habits.find { it.id == h.id } ?: return this
+        if (!old.active && h.active && active.size >= MAX_COUNTERS) return this
+        return copy(habits = habits.map { if (it.id == h.id) h else it })
+    }
+    fun add(h: Habit): Prefs {
+        if (!canAdd || !h.active || !h.custom || !validName(h.name) ||
+            habits.any { it.id == h.id || it.label.equals(h.name,true) }) return this
+        return copy(habits=habits+h,selected=h.id)
+    }
     fun choose(id: String) = copy(selected = active.find { it.id == id }?.id ?: active.firstOrNull()?.id ?: selected)
     fun configure(id: Int, selection: List<String>, look: WidgetLook): Prefs {
         val ids = selection.distinct().filter { key -> active.any { it.id == key } }.take(3)
@@ -101,11 +119,8 @@ fun Habit.progress(now: Instant): Progress {
         (elapsed(now) * 100 / span).toInt())
 }
 
-fun Habit.target(goal: Goal) = "${goal.label} ${kind.suffix}"
-fun Habit.timer(now: Instant): String {
-    val rest = elapsed(now) % DAY
-    return "%02d : %02d : %02d".format(Locale.ROOT, rest / 3600, rest / 60 % 60, rest % 60)
-}
+fun Habit.target(goal: Goal) = kind?.let { "${goal.label} ${it.suffix}" } ?: "$label · ${goal.label}"
+fun Habit.timer(now: Instant) = hms(elapsed(now))
 fun nextReminder(now: Instant, zone: ZoneId, minute: Int, sent: Set<String>): Instant {
     var day = now.atZone(zone).toLocalDate()
     val time = LocalTime.ofSecondOfDay(minute * 60L)
@@ -132,7 +147,7 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
     if (daily && before.daily && before.minute == state.minute && before.scheduledZone == zone.id &&
         prior != null && prior <= now && prior.atZone(zone).toLocalDate() == date && current !in state.sentDates) {
         messages += Delivery(null, state.summary.joinToString("\n") {
-            "${it.kind.label} — ${daysText(it.fullDays(now))}"
+            "${it.label} — ${daysText(it.fullDays(now))}"
         })
         state = state.copy(sentDates = state.sentDates + current)
     }
@@ -155,6 +170,15 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         if (state.awards && allowed) wake += progress.next.at
         if (state.widgets.keys.any { id -> state.rows(id).any { it.id == habit.id } }) {
             wake += habit.nextDay(now)
+        }
+    }
+    state.countdown?.let { timer ->
+        if (timer.notify && !timer.notified) {
+            if (timer.end <= now.epochSecond) {
+                if (allowed && before.countdown == timer && now.epochSecond - timer.end < DAY)
+                    messages += Delivery(TIMER_ID, "Завершён таймер «${timer.title}»")
+                state = state.copy(countdown=timer.copy(notified=true))
+            } else if (allowed) wake += Instant.ofEpochSecond(timer.end)
         }
     }
     return Plan(state, messages, wake.minOrNull())

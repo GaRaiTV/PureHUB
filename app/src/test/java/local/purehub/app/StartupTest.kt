@@ -247,6 +247,7 @@ class StartupTest {
             val email=org.robolectric.Shadows.shadowOf(app).nextStartedActivity
             Assert.assertTrue(email.dataString!!.startsWith("mailto:"+CONTACT))
             ui.onNodeWithText("Настройки").performClick()
+            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             ui.onNodeWithText("Виджеты").performScrollTo().performClick()
             ui.onNodeWithText("Закрыть").performClick()
             ui.onNodeWithText("Политика конфиденциальности").performScrollTo()
@@ -334,6 +335,114 @@ class StartupTest {
             } finally { ui.mainClock.autoAdvance=true }
             ui.onNodeWithText("58",useUnmergedTree=true).assertIsDisplayed()
             ui.waitUntil(10000) { runBlocking { app.store.data.first().selected }=="smoke" }
+        }
+    }
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun countersUnitsTimerAndHistory() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T08:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val event=Countdown("До отпуска",t.epochSecond-52*DAY-5000,t.epochSecond+21*DAY+7695,"UTC")
+        val start=demo(t).copy(countdown=event).record(listOf(Delivery(null,"Без алкоголя — 650 дней\nБез сигарет — 58 дней"),
+            Delivery("smoke","Новая награда! 30 дней без сигарет")),t)
+        runBlocking { app.store.updateData { start } }
+        fun stored()=runBlocking { app.store.data.first() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            fun snap(name:String) {
+                ui.waitForIdle()
+                screen.onActivity {
+                    val v=it.window.decorView
+                    render(name,v,v.width,v.height)
+                }
+            }
+            ui.waitUntil(10000) { ui.onAllNodesWithText("Месяцы").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Месяцы").performClick()
+            ui.waitUntil(10000){ stored().habits.first().scale==Scale.Months }
+            Assert.assertEquals(Scale.Days,stored().habits[1].scale)
+            ui.onNodeWithContentDescription("Следующая фраза").performClick()
+            snap("months")
+            ui.onNodeWithText("Таймер").performClick()
+            ui.onNodeWithText("До отпуска").assertIsDisplayed()
+            ui.onNodeWithText("21").assertIsDisplayed()
+            snap("timer")
+            ui.onNodeWithContentDescription("История уведомлений").performClick()
+            ui.onNodeWithText("Новая награда").assertIsDisplayed()
+            ui.waitUntil(10000){ !stored().unread }
+            snap("history")
+            ui.onNodeWithText("Очистить").performClick()
+            ui.onAllNodesWithText("Очистить").onLast().performClick()
+            ui.waitUntil(10000){ stored().history.isEmpty() }
+            ui.onNodeWithContentDescription("Назад").performClick()
+            ui.onNodeWithText("Главная").performClick()
+            for (name in listOf("Без кофе","Ежедневная прогулка")) {
+                ui.onNodeWithContentDescription("Новый счётчик").performClick()
+                ui.onNode(hasSetTextAction()).performTextInput(name)
+                ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+                ui.waitUntil(10000) { stored().active.any { it.name==name } }
+                ui.waitUntil(10000) { ui.onAllNodesWithText("Недели").fetchSemanticsNodes().isNotEmpty() }
+            }
+            ui.onNodeWithContentDescription("Новый счётчик").assertDoesNotExist()
+            Assert.assertEquals(5,stored().active.size)
+            Assert.assertEquals(event,stored().countdown)
+            snap("five")
+            ui.onNodeWithText("Настройки").performClick()
+            ui.onNodeWithText("Счётчики · 5 из 5").assertIsDisplayed()
+            snap("settings-five")
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun createTimerAndChangeWidget() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-18T08:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val p=demo(t).add(Habit("custom-a",true,t.epochSecond-3*DAY,name="Без кофе"))
+            .add(Habit("custom-b",true,t.epochSecond-7*DAY,name="Пробежки"))
+        runBlocking { app.store.updateData { p } }
+        var ids=listOf<String>()
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            ui.waitUntil(10000){ ui.onAllNodesWithText("Таймер").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Таймер").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("До поездки")
+            ui.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Создать таймер")))).performTouchInput { swipeUp() }
+            ui.onNodeWithText("Создать таймер").performScrollTo().performClick()
+            ui.waitUntil(10000){runBlocking { app.store.data.first().countdown?.title=="До поездки" }}
+            screen.onActivity { host ->
+                host.setContent {
+                    PureHUBTheme(false,false) {
+                        androidx.compose.material3.Surface {
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(horizontal=17.dp)) {
+                                WidgetEditor(p,17,true,{}) { selection,_ -> ids=selection }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.onNodeWithText("Привычки · 3 из 3").assertExists()
+            ui.onNodeWithText("Без кофе").assertIsNotEnabled()
+            ui.onNodeWithText("Без сладкого").performClick()
+            ui.onNodeWithText("Без кофе").performClick()
+            ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+            Assert.assertEquals(listOf("alcohol","smoke","custom-a"),ids)
+        }
+    }
+
+    @Test
+    fun actualNotificationLog() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val t=Instant.parse("2026-09-18T08:30:00Z")
+        val timer=Countdown("Финиш",t.epochSecond-86400,t.epochSecond,"UTC",notify=true)
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        runBlocking {
+            app.store.updateData { demo(t).copy(countdown=timer) }
+            Assert.assertTrue(app.sync())
+            Assert.assertTrue(app.sync())
+            val p=app.store.data.first()
+            Assert.assertEquals(TIMER_ID,p.history.single().id)
+            Assert.assertTrue(p.unread)
         }
     }
 }

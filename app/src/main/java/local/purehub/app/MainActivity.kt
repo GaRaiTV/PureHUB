@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private fun Routes(prefs: Prefs, widgetId: Int) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var bell by rememberSaveable { mutableStateOf(false) }
+        var inbox by rememberSaveable { mutableStateOf(false) }
         var editor by rememberSaveable { mutableStateOf<String?>(null) }
         var enable by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
@@ -100,31 +101,45 @@ class MainActivity : ComponentActivity() {
         val target = initialHabit
         val visiblePrefs = if (target != null && prefs.active.any { it.id == target }) prefs.choose(target) else prefs
         LaunchedEffect(target, prefs.selected, prefs.ready) {
-            if (target != null && prefs.ready) {
+            if (target == TIMER_ID) { tab=Tab.Timer; initialHabit=null }
+            else if (target != null && prefs.ready) {
                 if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
             }
         }
-        BackHandler(editor != null || bell || tab != Tab.Home || manage) {
+        BackHandler(editor != null || bell || inbox || tab != Tab.Home || manage) {
             when {
                 editor != null -> editor = null
                 bell -> bell = false
+                inbox -> inbox = false
                 manage -> manage = false
                 else -> tab = Tab.Home
             }
         }
         when {
-            !prefs.ready || editor != null -> Editor(prefs, editor, enable, app.clock, { editor = null }) { changes ->
+            !prefs.ready || editor != null -> Editor(prefs, editor, enable, app.clock, { editor = null },
+                remove={ id -> app.commit({ it.removeCounter(id) }) { editor=null } }) { changes ->
+                val adding=editor==NEW_COUNTER
                 app.commit({ old ->
                     changes.fold(old) { state, habit ->
-                        val current = state.habits.first { it.id == habit.id }
-                        state.update(current.copy(epoch = habit.epoch, zone = habit.zone, enabled = habit.enabled))
+                        if (adding) state.add(habit)
+                        else {
+                            val current = state.habits.first { it.id == habit.id }
+                            state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name))
+                        }
                     }.copy(ready = true)
-                }) { editor = null }
+                }) {
+                    editor = null
+                    if (adding && !manage) tab=Tab.Home
+                }
             }
             bell -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 TopBar(back = { bell = false })
                 Heading("Уведомления")
                 Notifications(prefs, save)
+            }
+            inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id ->
+                if (id==TIMER_ID) tab=Tab.Timer else { initialHabit=id; tab=Tab.Home }
+                inbox=false
             }
             widgetId != 0 && !manage -> widgetDraft.SaveableStateProvider(widgetId) {
                 WidgetSetup(prefs, widgetId, { manage = true }) { selection, look ->
@@ -140,10 +155,12 @@ class MainActivity : ComponentActivity() {
                 Primary("К виджету", prefs.active.isNotEmpty()) { manage = false }
             }
             else -> Column(Modifier.fillMaxSize()) {
-                TopBar(onBell = { bell = true })
+                TopBar(onBell = { inbox = true },unread=prefs.unread,
+                    add=if (tab==Tab.Home && prefs.canAdd) ({ openEditor(NEW_COUNTER,true) }) else null)
                 NavigationSurface(tab, { tab = it }) {
                     when {
                         tab == Tab.About -> About()
+                        tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
                         tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace) { bell = true }
                         prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
                             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -152,7 +169,7 @@ class MainActivity : ComponentActivity() {
                             Primary("В настройки") { tab = Tab.Settings }
                         }
                         tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select)
-                        else -> Home(visiblePrefs, app.clock, select, { openEditor(it, false) }) { id ->
+                        else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) }) { id ->
                             select(id); tab = Tab.Awards
                         }
                     }

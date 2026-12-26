@@ -33,16 +33,20 @@ private fun Context.openPage(habit: String?): PendingIntent {
     val intent = Intent(this, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(HABIT, habit)
+        data = android.net.Uri.Builder().scheme("purehub").authority("open").appendPath(habit ?: "summary").build()
     }
-    return PendingIntent.getActivity(this, habit?.let { key -> Kind.entries.indexOfFirst { it.id == key } + 1 } ?: 0, intent, FLAGS)
+    return PendingIntent.getActivity(this, 0, intent, FLAGS)
 }
 
-fun Context.post(message: Delivery) {
+fun Context.post(message: Delivery): Boolean {
     val manager = getSystemService(NotificationManager::class.java)
-    val daily = message.id == null
-    val channel = if (daily) "summary" else "awards"
-    manager.createNotificationChannel(NotificationChannel(channel,
-        if (daily) "Ежедневная сводка" else "Награды", NotificationManager.IMPORTANCE_DEFAULT))
+    val (channel,label) = when(message.id) {
+        null -> "summary" to "Ежедневная сводка"
+        TIMER_ID -> "timer" to "Завершение таймера"
+        else -> "awards" to "Награды"
+    }
+    manager.createNotificationChannel(NotificationChannel(channel,label,NotificationManager.IMPORTANCE_DEFAULT))
+    if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val notification = Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.ic_notify)
         .setContentTitle(getString(R.string.app_name))
@@ -53,10 +57,14 @@ fun Context.post(message: Delivery) {
         .setAutoCancel(true).build()
     try {
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED) manager.notify(message.id ?: "summary", 1, notification)
+            PackageManager.PERMISSION_GRANTED) {
+            manager.notify(message.id ?: "summary", 1, notification)
+            return true
+        }
     } catch (_: SecurityException) {
         // Permission may have changed while the scheduled update was running.
     }
+    return false
 }
 
 private fun BroadcastReceiver.async(context: Context, edit: Edit = { it }) {
@@ -108,10 +116,10 @@ fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant,
         val n = h.fullDays(now)
         return RemoteViews(packageName, if (wide) R.layout.one_wide else R.layout.one_square).apply {
             setImageViewBitmap(R.id.frost,backdrop)
-            setTextViewText(R.id.name1, h.kind.label)
+            setTextViewText(R.id.name1, h.label)
             setTextViewText(R.id.days1, if (wide) daysText(n) else n.toString())
             setTextViewText(R.id.detail, if (wide) h.dateLabel else unitDays(n))
-            setContentDescription(R.id.row1, listOfNotNull(h.kind.label, daysText(n), h.dateLabel.takeIf { wide }).joinToString(", "))
+            setContentDescription(R.id.row1, listOfNotNull(h.label, daysText(n), h.dateLabel.takeIf { wide }).joinToString(", "))
             if (preview == null) setOnClickPendingIntent(R.id.row1, openPage(h.id))
         }
     }
@@ -125,10 +133,10 @@ fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant,
         rows.forEachIndexed { index, habit ->
             val row = rowIds[index]
             val days = daysText(habit.fullDays(now))
-            setTextViewText(names[index], habit.kind.label)
+            setTextViewText(names[index], habit.label)
             setTextViewText(counts[index], days)
             if (wide) setTextViewText(dates[index], habit.dateLabel)
-            setContentDescription(row, listOfNotNull(habit.kind.label, days, habit.dateLabel.takeIf { wide }).joinToString(", "))
+            setContentDescription(row, listOfNotNull(habit.label, days, habit.dateLabel.takeIf { wide }).joinToString(", "))
             if (preview == null) setOnClickPendingIntent(row, openPage(habit.id))
         }
     }
