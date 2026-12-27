@@ -57,7 +57,10 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
                 .toggleable(checked, enabled, Role.Switch) { tap(); toggle(!checked) }
             Box(Modifier.then(switch).size(52.dp, 48.dp), contentAlignment = Alignment.Center) {
                 val offset by animateDpAsState(if (checked) 24.dp else 3.dp, label = title)
-                Box(Modifier.size(49.dp, 28.dp).background(if (checked) accent else ink.copy(.24f), CircleShape)) {
+                val glass=LocalAppearance.current
+                val sheen=if(glass.glass && !glass.reducedEffects) glass.shine*.003f else 0f
+                Box(Modifier.size(49.dp,28.dp).background(if(checked) accent else ink.copy(.24f),CircleShape)
+                    .then(if(sheen>0) Modifier.border(1.dp,androidx.compose.ui.graphics.Color.White.copy(sheen),CircleShape) else Modifier)) {
                     Box(Modifier.offset { IntOffset(offset.roundToPx(), 3.dp.roundToPx()) }.size(22.dp).shadow(2.dp, CircleShape)
                         .background(androidx.compose.ui.graphics.Color.White))
                 }
@@ -89,7 +92,8 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
             Option(Mark.Moon, loc("Тема","Theme","Tema"), p.theme.label, action = { themes = true })
             Rule()
             if (customize!=null) {
-                Option(Mark.Palette,loc("Персонализация","Personalisation","Kişiselleştirme"),action=customize)
+                Option(Mark.Palette,loc("Персонализация","Personalisation","Kişiselleştirme"),
+                    value=if(p.appearance.glass) loc("Жидкое стекло","Liquid glass","Sıvı cam") else null,action=customize)
                 Rule()
             }
             Option(Mark.Phone, loc("Виброотклик","Haptic feedback","Titreşim"), checked = p.haptic, toggle = { on -> save { it.copy(haptic = on) } })
@@ -105,7 +109,8 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
         Panel {
             Option(Mark.Info,loc("О приложении","About","Uygulama hakkında"),action={open?.invoke(Extra.About)})
             Rule()
-            SupportOption()
+            Option(Mark.Tea,loc("Поддержать автора","Support the creator","Geliştiriciyi destekle"),
+                loc("На чай","Buy me a tea","Çay ısmarla"),action={open?.invoke(Extra.Support)})
         }
         TextButton(onClick = { privacy = true }) { Text(loc("Политика конфиденциальности","Privacy policy","Gizlilik politikası")) }
         Text(loc("PureHUB — личный дневник. Приложение не является медицинским изделием, не ставит диагнозов и не назначает лечение. По вопросам здоровья обращайтесь к врачу.","PureHUB is a personal journal. It is not a medical device and does not diagnose or prescribe treatment. Consult a doctor about your health.","PureHUB kişisel bir günlüktür. Tıbbi cihaz değildir, teşhis koymaz veya tedavi önermez. Sağlık sorunları için doktora danış."),

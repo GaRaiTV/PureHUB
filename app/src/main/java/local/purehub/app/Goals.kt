@@ -29,23 +29,23 @@ private enum class Tool { Goal, Saving }
 private fun RowScope.ToolButton(mark: Mark, name: String, onClick: ()->Unit) {
     val tap=pulse()
     val compact=LocalDensity.current.fontScale>1.18f
-    BoxWithConstraints(Modifier.weight(1f).clip(CircleShape).background(accent.copy(.08f))
+    BoxWithConstraints(Modifier.weight(1f).then(if(LocalAppearance.current.glass) Modifier.lens(CircleShape) else Modifier.clip(CircleShape).background(accent.copy(.08f)))
         .clickable(role=Role.Button) { tap(); onClick() }.heightIn(min=44.dp),
         contentAlignment=Alignment.Center) {
-        val stack=compact || maxWidth<99.dp
+        val stack=compact || maxWidth<108.dp || name.length>10
         if (stack) Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(vertical=5.dp)) {
             Glyph(mark,18.dp,accent)
             Fitted(name,this@BoxWithConstraints.maxWidth-6.dp,23.dp,14.sp,FontWeight.Medium,ink)
         } else Row(verticalAlignment=Alignment.CenterVertically) {
             Glyph(mark,18.dp,accent)
             Spacer(Modifier.width(5.dp))
-            Text(name,fontSize=14.sp,maxLines=1,fontWeight=FontWeight.Medium)
+            Fitted(name,minOf(this@BoxWithConstraints.maxWidth-30.dp,(name.length*9).dp),22.dp,14.sp,FontWeight.Medium,ink)
         }
     }
 }
 
 @Composable
-fun CounterTools(h: Habit, now: Instant, save: Save, calendar: ()->Unit, visible: Boolean) {
+fun CounterTools(h: Habit, now: Instant, save: Save, statistics: ()->Unit, visible: Boolean) {
     var open by rememberSaveable(h.id) { mutableStateOf<Tool?>(null) }
     val days=h.fullDays(now)
     val journal=h.journal
@@ -58,7 +58,7 @@ fun CounterTools(h: Habit, now: Instant, save: Save, calendar: ()->Unit, visible
     Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
         ToolButton(Mark.Target,loc("Цель","Goal","Hedef")) { open=Tool.Goal }
         ToolButton(Mark.Wallet,loc("Экономия","Savings","Tasarruf")) { open=Tool.Saving }
-        ToolButton(Mark.Calendar,loc("Календарь","Calendar","Takvim"),calendar)
+        ToolButton(Mark.Chart,loc("Статистика","Statistics","İstatistikler"),statistics)
     }
     if (target!=null) {
         Spacer(Modifier.height(6.dp))

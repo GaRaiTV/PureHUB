@@ -2,15 +2,19 @@ package local.purehub.app
 
 import androidx.compose.animation.core.*
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.selection.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.*
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
@@ -19,6 +23,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +63,7 @@ fun liveTime(clock: Clock, visible: Boolean): Instant {
 }
 
 @Composable
-fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, calendar: (String)->Unit, awards: (String) -> Unit) {
+fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, more: (Extra,String)->Unit, awards: (String) -> Unit) {
     val pages = prefs.active
     val tap = pulse()
     val scope = rememberCoroutineScope()
@@ -67,58 +77,60 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
         }
         val speed = prefs.appearance.speed
         val glide = remember(speed) { tween<Float>(speed.duration(430), easing = FastOutSlowInEasing) }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), pageSpacing = 0.dp,
-            flingBehavior = PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
-            verticalAlignment = Alignment.Top) { page ->
-            val habit = pages[page]
-            val now = liveTime(clock, page == pager.currentPage)
-            val progress = remember(habit, now.epochSecond) { habit.progress(now) }
-            Column(Modifier.fillMaxSize().graphicsLayer {
-                val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
-                val travel = offset.absoluteValue
-                // Compress the outgoing page towards its outside edge. The incoming
-                // page expands into the free space at the same rate, tracking the finger.
-                scaleX = (1f-travel).coerceAtLeast(.001f)
-                scaleY = 1f - .20f * travel
-                translationX = size.width * .5f * offset
-                alpha = (1f - travel*travel).coerceIn(0f,1f)
-            }.verticalScroll(rememberScrollState()).padding(top=8.dp, bottom=DockSpace),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(0.dp, BiasAlignment.Vertical(-.5f))) {
-                Ring(habit,now)
-                if (pages.size > 1) {
-                    Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        pages.forEachIndexed { i, h ->
-                            Box(Modifier.size(29.dp).clickable {
-                                scope.launch { pager.animateScrollToPage(i, animationSpec=glide) }
-                            }.semantics {
-                                contentDescription = h.label
-                                selected = page == i
-                            }, contentAlignment = Alignment.Center) {
-                                val weight = 1f - (pager.currentPage + pager.currentPageOffsetFraction - i)
-                                    .absoluteValue.coerceAtMost(1f)
-                                Box(Modifier.size((8f+10f*weight).dp,8.dp)
-                                    .background(lerp(ink.copy(.18f),accent,weight),CircleShape))
-                            }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val diameter = minOf(332.dp, maxWidth*.815f, (maxHeight*.42f).coerceAtLeast(206.dp))
+            val strip = if (pages.size>1) 38.dp else 12.dp
+            // The dot strip is anchored to the ring's bounds, outside the compressed pages.
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=8.dp, bottom=DockSpace)) {
+                HorizontalPager(state=pager, modifier=Modifier.fillMaxWidth(), key={ pages[it].id },
+                    flingBehavior=PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
+                    verticalAlignment=Alignment.Top) { page ->
+                    val stored=pages[page]
+                    // Begin the transition on touch, without waiting for disk and widget updates.
+                    var period by remember(stored.id) { mutableStateOf(stored.scale) }
+                    val habit=remember(stored,period) { stored.copy(scale=period) }
+                    val now = liveTime(clock, page == pager.currentPage)
+                    val progress = remember(habit, now.epochSecond) { habit.progress(now) }
+                    Column(Modifier.fillMaxWidth().graphicsLayer {
+                        val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
+                        val travel = offset.absoluteValue
+                        // Compress the outgoing page towards its outside edge. The incoming
+                        // page expands into the free space at the same rate, tracking the finger.
+                        scaleX = (1f-travel).coerceAtLeast(.001f)
+                        scaleY = 1f - .20f * travel
+                        translationX = size.width * .5f * offset
+                        alpha = (1f - travel*travel).coerceIn(0f,1f)
+                    },horizontalAlignment=Alignment.CenterHorizontally) {
+                        Ring(habit,now,diameter=diameter)
+                        Spacer(Modifier.height(strip))
+                        ScalePicker(period) { next ->
+                            period=next
+                            save { it.editHabit(habit.id) { current -> current.copy(scale=next) } }
                         }
+                        Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = loc("Изменить дату и время","Change date and time","Tarih ve saati değiştir")) {
+                            tap(); edit(habit.id)
+                        }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(Mark.Calendar, 23.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(habit.dateLabel, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
+                        }
+                        CounterTools(habit,now,save,{ more(Extra.Statistics,habit.id) },page==pager.settledPage && !pager.isScrollInProgress)
+                        if (habit.journal.target==null) {
+                            Spacer(Modifier.height(6.dp))
+                            Panel(onClick = { awards(habit.id) }) { GoalLine(habit,progress,true) }
+                        }
+                        if (prefs.appearance.motivation) {
+                            Spacer(Modifier.height(12.dp))
+                            Motivation(habit,now)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        ResetButton { more(Extra.Restart,habit.id) }
                     }
-                } else Spacer(Modifier.height(14.dp))
-                ScalePicker(habit,save)
-                Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = loc("Изменить дату и время","Change date and time","Tarih ve saati değiştir")) {
-                    tap(); edit(habit.id)
-                }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Mark.Calendar, 23.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(habit.dateLabel, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
                 }
-                CounterTools(habit,now,save,{ calendar(habit.id) },page==pager.settledPage && !pager.isScrollInProgress)
-                if (habit.journal.target==null) {
-                    Spacer(Modifier.height(6.dp))
-                    Panel(onClick = { awards(habit.id) }) { GoalLine(habit,progress,true) }
-                }
-                if (prefs.appearance.motivation) {
-                    Spacer(Modifier.height(12.dp))
-                    Motivation(habit,now)
+                if (pages.size>1) Box(Modifier.align(Alignment.TopCenter).padding(top=diameter)) {
+                    HabitDots(pager,pages,strip) { index ->
+                        scope.launch { pager.animateScrollToPage(index,animationSpec=glide) }
+                    }
                 }
             }
         }
@@ -126,36 +138,22 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
 }
 
 @Composable
-private fun ScalePicker(h: Habit,save: Save) {
-    val tap = pulse()
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate).padding(3.dp)
-        .selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
-        Scale.entries.forEach { scale ->
-            val chosen=scale==h.scale
-            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(LocalAppearance.current.speed.duration(190)),label=loc("Единица","Unit","Birim"))
-            BoxWithConstraints(Modifier.weight(1f).heightIn(min=36.dp).clip(CircleShape)
-                .background(bg).selectable(chosen,role=Role.RadioButton) {
-                    if(!chosen) {
-                        tap()
-                        save { p -> p.habits.find { it.id==h.id }?.let { p.update(it.copy(scale=scale)) } ?: p }
-                    }
-                },contentAlignment=Alignment.Center) {
-                Text(scale.title, maxLines=1, fontWeight=FontWeight.Medium,
-                    fontSize=with(LocalDensity.current){minOf(15.sp.toDp(),maxWidth/4.55f).toSp()},
-                    color=if(chosen) MaterialTheme.colorScheme.onPrimary else ink)
-            }
-        }
-    }
-}
-
-@Composable
-fun Arc(fraction: Float, fg: Color = lime, weight: Weight = Weight.Regular) {
-    val bg=track
+fun Arc(value: Float, fg: Color = lime, weight: Weight = Weight.Regular, sweep: State<Float>? = null) {
+    val look=LocalAppearance.current
+    val bg=if(look.glass) ink.copy(if(ink.luminance()>.5f) .16f else .11f) else track
+    val glow=look.glass && !look.reducedEffects && look.shine>0
     Canvas(Modifier.fillMaxSize()) {
+        val fraction=sweep?.value ?: value
         val thickness=size.minDimension*weight.ratio
         val stroke=Stroke(thickness,cap=StrokeCap.Round)
         val inset=thickness/2+1f
         val r=size.minDimension/2-inset
+        if (glow && fraction>0f) {
+            for (i in 1..3) drawArc(fg.copy(alpha=look.shine*.00086f),-90f,360f*fraction,false,
+                topLeft=androidx.compose.ui.geometry.Offset(inset,inset),
+                size=androidx.compose.ui.geometry.Size(2*r,2*r),
+                style=Stroke(thickness*(1f+.43f*i),cap=StrokeCap.Round))
+        }
         drawCircle(bg,radius=r,style=stroke)
         if(fraction>=1f) drawCircle(fg,radius=r,style=stroke)
         else if(fraction>0f) drawArc(fg,-90f,360f*fraction,false,
@@ -190,17 +188,25 @@ fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontW
 }
 
 @Composable
-fun Ring(habit: Habit, now: Instant, preview: Boolean = false) {
+fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = null) {
     val reading=habit.reading(now)
     val n=reading.count
     val unit=habit.scale.unit(n)
-    BoxWithConstraints(Modifier.widthIn(max=if(preview) 182.dp else 354.dp).fillMaxWidth(if(preview) 1f else .82f).aspectRatio(1f)
-        .clearAndSetSemantics {
+    val bounds=if (diameter!=null) Modifier.size(diameter) else Modifier.widthIn(max=if(preview) 182.dp else 354.dp).fillMaxWidth(if(preview) 1f else .82f).aspectRatio(1f)
+    BoxWithConstraints(bounds.clearAndSetSemantics {
             contentDescription="${habit.label}, $n $unit, ${reading.detail}"
             progressBarRangeInfo=ProgressBarRangeInfo(reading.fraction,0f..1f)
         },contentAlignment=Alignment.Center) {
         val d=maxWidth
-        Arc(if (preview) .74f else reading.fraction,habit.tint,habit.style.weight)
+        val look=LocalAppearance.current
+        val speed=look.speed
+        val transition=updateTransition(habit.scale,label="Period")
+        val sweep=transition.animateFloat(transitionSpec={
+            if(initialState==targetState || look.reducedEffects) snap() else tween(speed.duration(410),easing=FastOutSlowInEasing)
+        },label="Period progress") { scale ->
+            if (preview) .74f else if (scale==habit.scale) reading.fraction else habit.copy(scale=scale).reading(now).fraction
+        }
+        Arc(reading.fraction,habit.tint,habit.style.weight,sweep)
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
             val marked=habit.style.symbol!=Symbol.Default
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -212,12 +218,55 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false) {
                     FontWeight.Medium,secondary,lines=2)
             }
             Spacer(Modifier.height(d*.018f))
-            Fitted(n.toString(),d*.82f,d*.393f,(d.value*.345f).sp,FontWeight.Black,ink,digits=true)
-            Fitted(unit,d*.69f,d*.11f,(d.value*.083f).sp,FontWeight.SemiBold,ink)
+            transition.PeriodLine(look) { scale ->
+                val display=if(scale==habit.scale) reading else habit.copy(scale=scale).reading(now)
+                Fitted(display.count.toString(),d*.82f,d*.393f,(d.value*.345f).sp,FontWeight.Black,ink,digits=true)
+            }
+            transition.PeriodLine(look) { scale ->
+                val count=if(scale==habit.scale) n else habit.copy(scale=scale).reading(now).count
+                Fitted(scale.unit(count),d*.69f,d*.11f,(d.value*.083f).sp,FontWeight.SemiBold,ink)
+            }
             Spacer(Modifier.height(d*.017f))
-            Fitted(reading.detail,d*.59f,d*.09f,(d.value*.069f).sp,FontWeight.Medium,secondary,digits=true)
+            transition.PeriodLine(look) { scale ->
+                val display=if(scale==habit.scale) reading else habit.copy(scale=scale).reading(now)
+                Fitted(display.detail,d*.59f,d*.09f,(d.value*.069f).sp,FontWeight.Medium,secondary,digits=true)
+            }
         }
     }
+}
+
+// Each line rolls in its own slot. A ticking clock changes the text without restarting the transition.
+@Composable
+private fun Transition<Scale>.PeriodLine(look:Appearance,content:@Composable (Scale)->Unit) {
+    val speed=look.speed
+    // Feather the slot edges only while rolling. At rest no offscreen layer is needed.
+    val slot=Modifier.drawWithCache {
+        val paint=Paint()
+        val bounds=Rect(Offset.Zero,size)
+        val fade=Brush.verticalGradient(0f to Color.Transparent,.23f to Color.Black,
+            .77f to Color.Black,1f to Color.Transparent)
+        onDrawWithContent {
+            if (!this@PeriodLine.isRunning || look.reducedEffects) drawContent()
+            else {
+                val canvas=drawContext.canvas
+                canvas.saveLayer(bounds,paint)
+                canvas.save()
+                canvas.clipRect(bounds)
+                drawContent()
+                drawRect(fade,blendMode=BlendMode.DstIn)
+                canvas.restore()
+                canvas.restore()
+            }
+        }
+    }
+    AnimatedContent(slot,transitionSpec={
+        val dir=if(look.reducedEffects) 0 else if(targetState.ordinal>initialState.ordinal) 1 else -1
+        val travel=tween<IntOffset>(speed.duration(310),easing=FastOutSlowInEasing)
+        (fadeIn(tween(speed.duration(215),easing=LinearOutSlowInEasing)) +
+            slideInVertically(travel) { dir*it }) togetherWith
+            (fadeOut(tween(speed.duration(210),delayMillis=speed.duration(48),easing=FastOutLinearInEasing)) +
+                slideOutVertically(travel) { -dir*it })
+    },contentAlignment=Alignment.Center) { content(it) }
 }
 
 @Composable
@@ -256,31 +305,36 @@ private fun GoalLine(habit: Habit, progress: Progress, arrow: Boolean) {
 }
 
 @Composable
-fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more:(Extra,String)->Unit, calendar:(String)->Unit) {
+fun HabitChooser(choices:List<Habit>, habit:Habit, select:(String)->Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val tap = pulse()
+    Box {
+        Row(Modifier.fillMaxWidth().panelMaterial(CircleShape)
+            .clickable(role = Role.Button) { tap(); menu = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(habit.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Glyph(Mark.Down, 21.dp)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = plate) {
+            choices.forEach { h ->
+                DropdownMenuItem(text = { Text(h.label, color = if (h == habit) accent else ink) },
+                    onClick = { tap(); menu = false; select(h.id) })
+            }
+        }
+    }
+}
+
+@Composable
+fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more:(Extra,String)->Unit) {
     val now = liveTime(clock, true)
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
     val progress = habit.progress(now)
     val days = habit.fullDays(now)
-    var menu by remember { mutableStateOf(false) }
-    val tap = pulse()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
         Heading(loc("Награды","Awards","Ödüller"))
-        Box {
-            Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate)
-                .clickable(role = Role.Button) { tap(); menu = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(habit.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                Glyph(Mark.Down, 21.dp)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = plate) {
-                prefs.active.forEach { h ->
-                    DropdownMenuItem(text = { Text(h.label, color = if (h == habit) accent else ink) },
-                        onClick = { tap(); menu = false; select(h.id) })
-                }
-            }
-        }
+        HabitChooser(prefs.active,habit,select)
         Spacer(Modifier.height(6.dp))
-        CounterTools(habit,now,save,{ calendar(habit.id) },true)
+        CounterTools(habit,now,save,{ more(Extra.Statistics,habit.id) },true)
         Spacer(Modifier.height(10.dp))
         Panel {
             GoalLine(habit, progress, false)
@@ -296,8 +350,6 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more
         }
         Spacer(Modifier.height(10.dp))
         Panel {
-            Option(Mark.Chart,loc("Статистика","Statistics","İstatistikler"),action={more(Extra.Statistics,habit.id)})
-            Rule()
             Option(Mark.Share,loc("Поделиться достижением","Share achievement","Başarıyı paylaş"),action={more(Extra.Share,habit.id)})
         }
         Text(loc("Полученные награды","Earned awards","Kazanılan ödüller"), fontWeight = FontWeight.Bold, fontSize = 22.sp,

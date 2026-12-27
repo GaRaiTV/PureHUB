@@ -37,7 +37,18 @@ enum class Speed(private val labelText: Words, val factor: Float) {
 data class CounterStyle(val tone: RingTone = RingTone.Lime, val weight: Weight = Weight.Regular,
                         val symbol: Symbol = Symbol.Default)
 @Serializable
-data class Appearance(val transparency: Int = 31, val speed: Speed = Speed.Normal, val motivation: Boolean = true)
+data class Appearance(
+    val transparency: Int = 31,
+    val speed: Speed = Speed.Normal,
+    val motivation: Boolean = true,
+    val glass: Boolean = false,
+    val frost: Int = 64,
+    val shine: Int = 62,
+    val tint: RingTone = RingTone.Sky,
+    val reducedEffects: Boolean = false
+) {
+    fun valid() = transparency in 0..100 && frost in 0..100 && shine in 0..100
+}
 
 // Update active slots only. Don't revive deleted counters, reorder hidden ones or overwrite
 // edits, notification credits, the selected page or a widget's independent row order.

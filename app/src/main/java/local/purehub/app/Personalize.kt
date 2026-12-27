@@ -50,6 +50,7 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, back: () -> Unit) {
                 else loc("Нажми на название, чтобы выбрать цвет, толщину кольца и значок.","Tap a name to choose the colour, ring thickness and icon.","Renk, halka kalınlığı ve simge için ada dokun."),
                 Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
         } else Text(loc("Включи счётчик в настройках, чтобы изменить его оформление.","Enable a counter in Settings to personalise it.","Görünümü değiştirmek için ayarlardan bir sayaç aç."),color=secondary)
+        DesignControls(look,save)
         Section(loc("Главная","Home","Ana sayfa"))
         Panel {
             Option(Mark.Sun,loc("Фразы дня","Daily messages","Günün sözleri"),checked=look.motivation,toggle={ show ->
@@ -77,6 +78,50 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, back: () -> Unit) {
                 Dock(Tab.Home,{},preview=true)
             }
         }
+    }
+}
+
+@Composable
+private fun DesignControls(look:Appearance,save:Save) {
+    fun apply(change:(Appearance)->Appearance) {
+        save { it.copy(appearance=change(it.appearance)) }
+    }
+    var frost by remember(look.frost) { mutableIntStateOf(look.frost) }
+    var shine by remember(look.shine) { mutableIntStateOf(look.shine) }
+    Section(loc("Стиль интерфейса","Interface style","Arayüz stili"))
+    Segments(listOf(false,true),look.glass,{
+        if(it) loc("Жидкое стекло","Liquid glass","Sıvı cam") else loc("Классика","Classic","Klasik")
+    }) { glass -> apply { it.copy(glass=glass,reducedEffects=glass && it.reducedEffects) } }
+    if (look.glass) {
+        Spacer(Modifier.height(12.dp))
+        Panel {
+            Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
+                Text(loc("Оттенок · ","Tint · ","Renk · ")+look.tint.label,
+                    fontSize=16.sp,modifier=Modifier.padding(vertical=8.dp))
+                ColorChoices(RingTone.entries,look.tint,{ it.label },{ it.tint }) { tint ->
+                    apply { it.copy(tint=tint) }
+                }
+                if (!look.reducedEffects) {
+                    SliderLevel(loc("Блики","Highlights","Parlaklık"),shine,finished={
+                        val value=shine
+                        apply { it.copy(shine=value) }
+                    }) { shine=it }
+                    if(android.os.Build.VERSION.SDK_INT>=31) {
+                        SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),frost,finished={
+                            val value=frost
+                            apply { it.copy(frost=value) }
+                        }) { frost=it }
+                    }
+                }
+            }
+            Rule()
+            Option(Mark.Bolt,loc("Упростить эффекты","Reduce effects","Efektleri azalt"),checked=look.reducedEffects,
+                toggle={ reduce -> apply { it.copy(reducedEffects=reduce) } })
+        }
+        Text(loc("В упрощённом режиме отключаются размытие, свечение и блики.",
+            "Reduced effects turns off blur, glow and highlights.",
+            "Bu modda bulanıklık, ışıma ve yansımalar kapanır."),
+            Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
     }
 }
 

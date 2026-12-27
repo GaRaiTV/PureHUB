@@ -17,10 +17,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.animation.Crossfade
+import kotlinx.coroutines.delay
 import androidx.core.graphics.drawable.toBitmap
 
 const val REPOSITORY = "https://github.com/GaRaiTV/PureHUB"
-const val CONTACT = "tr.ardaturan@gmail.com"
+const val CONTACT = "purehub.app@gmail.com"
 
 fun feedbackIntent() = Intent(Intent.ACTION_SENDTO,
     ("mailto:$CONTACT?subject=" + Uri.encode("PureHUB " + BuildConfig.VERSION_NAME)).toUri())
@@ -87,38 +95,78 @@ fun About() {
 const val TIP_NETWORK = "BNB Smart Chain"
 const val TIP_ADDRESS = "0x8af434C1d2483b71D53b63a5190B350fc3690F85"
 
+private val tipWarning:String get()=loc(
+    "Используй только сеть BNB Smart Chain (BEP-20). Проверь сеть и адрес в кошельке перед отправкой.",
+    "Use BNB Smart Chain (BEP-20) only. Check the network and address in your wallet before sending.",
+    "Yalnızca BNB Smart Chain (BEP-20) ağını kullan. Göndermeden önce cüzdanda ağı ve adresi kontrol et.")
+
+fun tipIntent()=Intent(Intent.ACTION_SEND).apply {
+    type="text/plain"
+    putExtra(Intent.EXTRA_TEXT,"PureHUB · $TIP_NETWORK (BEP-20)\n$TIP_ADDRESS\n\n$tipWarning")
+}
+
 @Composable
-fun SupportOption() {
+fun SupportScreen(close:()->Unit) {
     val context=LocalContext.current
-    var show by remember { mutableStateOf(false) }
+    val tap=pulse()
     var copied by remember { mutableStateOf(false) }
-    var showEmail by remember { mutableStateOf(false) }
-    Option(Mark.Tea,loc("Поддержать автора","Support the creator","Geliştiriciyi destekle"),loc("На чай","Buy me a tea","Çay ısmarla"),action={copied=false; showEmail=false; show=true})
-    if(show) AlertDialog(onDismissRequest={show=false},title={Text(loc("На чай","Buy me a tea","Çay ısmarla"))},
-        text={
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(loc("Спасибо за поддержку PureHUB! Это добровольный перевод. Все функции доступны бесплатно.","Thanks for supporting PureHUB! Tips are optional. All features are free.","PureHUB desteğin için teşekkürler! Katkı tamamen isteğe bağlıdır. Tüm özellikler ücretsizdir."))
-                Spacer(Modifier.height(12.dp))
-                Text(loc("Сеть","Network","Ağ"),fontSize=14.sp,color=secondary)
-                Text(TIP_NETWORK,fontWeight=FontWeight.Bold,fontSize=18.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(loc("Адрес кошелька","Wallet address","Cüzdan adresi"),fontSize=14.sp,color=secondary)
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(TIP_ADDRESS,Modifier.padding(vertical=9.dp),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontSize=15.sp)
+    var unavailable by remember { mutableStateOf(false) }
+    val share=loc("Поделиться реквизитами","Share details","Bilgileri paylaş")
+    LaunchedEffect(copied) { if(copied) { delay(2200);copied=false } }
+    TopBar(back=close)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=14.dp),
+        horizontalAlignment=Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth()) {
+            Heading(loc("На чай","Buy me a tea","Çay ısmarla"))
+            Text(loc("Спасибо, что помогаешь развивать PureHUB. Поддержка добровольная. Все функции бесплатны.",
+                "Thanks for helping PureHUB grow. Tips are optional. All features are free.",
+                "PureHUB’ı geliştirmeye yardımcı olduğun için teşekkürler. Destek isteğe bağlıdır. Tüm özellikler ücretsizdir."),
+                Modifier.padding(start=6.dp,end=6.dp,bottom=16.dp),color=secondary,fontSize=16.sp,lineHeight=22.sp)
+        }
+        Panel {
+            Column(Modifier.fillMaxWidth().padding(15.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Glyph(Mark.Tea,24.dp,accent)
+                    Spacer(Modifier.width(9.dp))
+                    Text(TIP_NETWORK,fontWeight=FontWeight.SemiBold,fontSize=19.sp)
                 }
-                Text(loc("Перед переводом уточни у автора, какую монету он принимает.","Check which asset the creator accepts before sending.","Göndermeden önce geliştiriciye hangi kripto parayı kabul ettiğini sor."),color=secondary)
-                if(showEmail) androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(CONTACT,Modifier.padding(vertical=8.dp),color=accent)
-                } else TextButton(onClick={
-                    try { context.startActivity(feedbackIntent()) }
-                    catch (_:ActivityNotFoundException) { showEmail=true }
-                    catch (_:SecurityException) { showEmail=true }
-                }) { Text(loc("Написать автору","Email the creator","Geliştiriciye yaz")) }
+                Spacer(Modifier.height(12.dp))
+                // The embedded, offline QR holds exactly TIP_ADDRESS, with a four-module quiet zone.
+                Image(ImageBitmap.imageResource(R.drawable.tip_bsc),
+                    loc("QR-код адреса кошелька","Wallet address QR code","Cüzdan adresi QR kodu"),
+                    Modifier.size(196.dp).clip(RoundedCornerShape(13.dp)).background(Color.White),
+                    filterQuality=FilterQuality.None)
+                Text(loc("Адрес кошелька","Wallet address","Cüzdan adresi"),
+                    Modifier.padding(top=12.dp),color=secondary,fontSize=14.sp)
+                Text(TIP_ADDRESS,Modifier.widthIn(max=242.dp).padding(top=4.dp,bottom=12.dp),
+                    textAlign=TextAlign.Center,fontFamily=FontFamily.Monospace,fontSize=15.sp,lineHeight=21.sp)
+                Button(onClick={
+                    tap()
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("PureHUB",TIP_ADDRESS))
+                    copied=true
+                },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                    Crossfade(copied,label="Copy confirmation") { done ->
+                        Text(if(done) loc("Скопировано","Copied","Kopyalandı") else loc("Копировать адрес","Copy address","Adresi kopyala"),
+                            fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                    }
+                }
+                TextButton(onClick={
+                    tap()
+                    try { context.startActivity(Intent.createChooser(tipIntent(),share)) }
+                    catch (_:ActivityNotFoundException) { unavailable=true }
+                    catch (_:SecurityException) { unavailable=true }
+                },modifier=Modifier.fillMaxWidth()) {
+                    Glyph(Mark.Share,19.dp,accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(share,fontSize=16.sp,textAlign=TextAlign.Center)
+                }
+                if(unavailable) Text(loc("Нет приложения для отправки. Скопируй адрес.",
+                    "No sharing app available. Copy the address instead.",
+                    "Paylaşım uygulaması bulunamadı. Adresi kopyala."),color=secondary)
             }
-        },confirmButton={TextButton(onClick={
-            context.getSystemService(android.content.ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("PureHUB",TIP_ADDRESS))
-            copied=true
-        }) { Text(if(copied) loc("Скопировано","Copied","Kopyalandı") else loc("Копировать адрес","Copy address","Adresi kopyala")) }},
-        dismissButton={TextButton(onClick={show=false}) { Text(loc("Закрыть","Close","Kapat")) }})
+        }
+        Text(tipWarning,Modifier.padding(horizontal=6.dp,vertical=14.dp),fontSize=15.sp,lineHeight=21.sp,color=secondary)
+        TextButton(onClick=close) { Text(loc("Закрыть","Close","Kapat")) }
+    }
 }

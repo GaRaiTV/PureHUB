@@ -124,8 +124,7 @@ fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appear
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val tap = pulse()
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(plate)
-        .then(if (LocalAmoled.current) Modifier.border(1.dp,track,RoundedCornerShape(18.dp)) else Modifier)
+    Column(modifier.fillMaxWidth().panelMaterial()
         .then(if (onClick != null) Modifier.clickable(role = Role.Button) { tap(); onClick() } else Modifier),
         content = body)
 }
@@ -146,7 +145,7 @@ fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null, unread: Boo
             Spacer(Modifier.width(6.dp))
         }
         if (onBell != null) {
-            Box(Modifier.size(48.dp).shadow(4.dp, CircleShape).background(plate)
+            Box(Modifier.size(48.dp).then(if (LocalAppearance.current.glass) Modifier.lens(CircleShape) else Modifier.shadow(4.dp, CircleShape).background(plate))
                 .clickable(role = Role.Button) { tap(); onBell() }
                 .semantics { contentDescription = loc("История уведомлений","Notification history","Bildirim geçmişi") }, contentAlignment = Alignment.Center) {
                 Glyph(Mark.Bell, 25.dp)
@@ -167,7 +166,9 @@ fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp, top = 15.dp, bottom = 8.dp).semantics { heading() })
 
 enum class Tab(private val labelText: Words, val icon: Mark) {
-    Home(Words("Главная","Home","Ana sayfa"), Mark.Home), Awards(Words("Награды","Awards","Ödüller"), Mark.Cup),
+    Home(Words("Главная","Home","Ana sayfa"), Mark.Home),
+    Calendar(Words("Календарь","Calendar","Takvim"), Mark.Calendar),
+    Awards(Words("Награды","Awards","Ödüller"), Mark.Cup),
     Timer(Words("Таймер","Timer","Zamanlayıcı"), Mark.Timer), Settings(Words("Настройки","Settings","Ayarlar"), Mark.Gear);
 
     val label get()=labelText.value

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Build
+import java.time.LocalDate
 import androidx.activity.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -19,7 +21,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class Extra { Counters, Gallery, About, Statistics, Share }
+enum class Extra { Counters, Gallery, About, Support, Statistics, Share, Restart, Note }
 
 class MainActivity : ComponentActivity() {
     val guard=AppGuard(this)
@@ -57,22 +59,24 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
                     else SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY)
                 enableEdgeToEdge(style, style)
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
             }
             PureHUBTheme(dark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, prefs?.appearance ?: Appearance()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxSize().backdrop()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                        contentAlignment = Alignment.TopCenter) {
                         val current = prefs
                         val saved=rememberSaveableStateHolder()
-                        if(guard.locked) Unlock(guard) else if (error) {
-                            Column(Modifier.padding(24.dp)) {
+                        if(guard.locked) Box(Modifier.safeDrawingPadding()) { Unlock(guard) } else if (error) {
+                            Column(Modifier.safeDrawingPadding().padding(24.dp)) {
                                 Text(loc("Не удалось открыть или сохранить данные. Проверь свободное место.","Cannot read or save data. Check available storage.","Veriler açılamadı veya kaydedilemedi. Boş alanı kontrol et."))
                                 Primary(loc("Повторить","Retry","Tekrar dene")) { recreate() }
                             }
                         } else if (current == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                         else saved.SaveableStateProvider("content") { key(launch) {
-                            Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 17.dp)) {
-                                Routes(current, widgetId)
-                            } }
+                            Routes(current, widgetId)
+                        }
                         }
                     }
                 }
@@ -107,8 +111,8 @@ class MainActivity : ComponentActivity() {
         var inbox by rememberSaveable { mutableStateOf(false) }
         var editor by rememberSaveable { mutableStateOf<String?>(null) }
         var enable by rememberSaveable { mutableStateOf(false) }
-        var calendar by rememberSaveable { mutableStateOf<String?>(null) }
-        val calendarHabit=prefs.active.find { it.id==calendar }
+        var day by rememberSaveable { mutableLongStateOf(0) }
+        val screens=rememberSaveableStateHolder()
         var personalize by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
         val widgetDraft = rememberSaveableStateHolder()
@@ -123,82 +127,100 @@ class MainActivity : ComponentActivity() {
                 if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
             }
         }
-        BackHandler(extra!=null || calendar != null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
+        BackHandler(extra!=null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
             when {
                 editor != null -> editor = null
                 bell -> bell=false
                 extra!=null -> extra=null
-                calendar != null -> calendar=null
                 inbox -> inbox = false
                 personalize -> personalize = false
                 manage -> manage = false
                 else -> tab = Tab.Home
             }
         }
-        when {
-            !prefs.ready || editor != null -> Editor(prefs, editor, enable, app.clock, { editor = null },
-                remove={ id -> app.commit({ it.removeCounter(id) }) { editor=null } }) { changes ->
-                val adding=editor==NEW_COUNTER
-                app.commit({ old ->
-                    changes.fold(old) { state, habit ->
-                        if (adding || (!old.ready && habit.custom)) state.add(habit)
-                        else {
-                            val current = state.habits.first { it.id == habit.id }
-                            state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name))
-                        }
-                    }.copy(ready = true)
-                }) {
-                    editor = null
-                    if (adding && !manage) { extra=null;tab=Tab.Home }
-                }
-            }
-            bell -> NotificationCenter(prefs,save) { bell=false }
-            extra==Extra.About -> { TopBar(back={extra=null}); About() }
-            extra==Extra.Counters -> CounterManager(prefs,save,openEditor) { extra=null }
-            extra==Extra.Gallery -> WidgetGallery(prefs) { extra=null }
-            extra==Extra.Statistics && details!=null -> Statistics(details,app.clock,{extra=null}) { extra=Extra.Share }
-            extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { extra=null }
-            calendarHabit!=null -> key(calendarHabit.id) {
-                CalendarScreen(calendarHabit,app.clock,save,stats={more(Extra.Statistics,calendarHabit.id)}) { calendar=null }
-            }
-            inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id ->
-                if (id==TIMER_ID) tab=Tab.Timer else { initialHabit=id; tab=Tab.Home }
-                inbox=false
-            }
-            widgetId != 0 && !manage -> widgetDraft.SaveableStateProvider(widgetId) {
-                WidgetSetup(prefs, widgetId, { manage = true }) { selection, look ->
-                    app.commit({ old -> old.configure(widgetId,selection,look) }) {
-                        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-                        finish()
+        val main = prefs.ready && editor==null && !bell && extra==null && !inbox && widgetId==0 && !personalize && !manage
+        val safe = if(main) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        Column(Modifier.widthIn(max=520.dp).fillMaxSize().then(safe).padding(horizontal=17.dp)) {
+            when {
+                !prefs.ready || editor != null -> Editor(prefs, editor, enable, app.clock, { editor = null },
+                    remove={ id -> app.commit({ it.removeCounter(id) }) { editor=null } }) { changes ->
+                    val adding=editor==NEW_COUNTER
+                    app.commit({ old ->
+                        changes.fold(old) { state, habit ->
+                            if (adding || (!old.ready && habit.custom)) state.add(habit)
+                            else {
+                                val current = state.habits.first { it.id == habit.id }
+                                state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name))
+                            }
+                        }.copy(ready = true)
+                    }) {
+                        editor = null
+                        if (adding && !manage) { extra=null;tab=Tab.Home }
                     }
                 }
-            }
-            personalize -> Personalize(prefs,app.clock,save) { personalize=false }
-            manage -> Column {
-                TopBar(back = { manage = false })
-                Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor,open={extra=it}) { bell = true } }
-                Primary(loc("К виджету","Back to widget","Widget’a dön"), prefs.active.isNotEmpty()) { manage = false }
-            }
-            else -> Column(Modifier.fillMaxSize()) {
-                TopBar(onBell = { inbox = true },unread=prefs.unread,
-                    add=if (tab==Tab.Home && prefs.canAdd) ({ extra=Extra.Counters }) else null)
-                NavigationSurface(tab, { tab = it }) {
-                    when {
-                        tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
-                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
-                        prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Glyph(Mark.Watch, 54.dp, lime)
-                            Heading(loc("Выберите счётчик","Choose a counter","Sayaç seç"))
-                            Primary(loc("В настройки","Go to settings","Ayarlara git")) { tab = Tab.Settings }
-                        }
-                        tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save,more) { calendar=it }
-                        else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) }, { calendar=it }) { id ->
-                            select(id); tab = Tab.Awards
+                bell -> NotificationCenter(prefs,save) { bell=false }
+                extra==Extra.About -> { TopBar(back={extra=null}); About() }
+                extra==Extra.Support -> SupportScreen { extra=null }
+                extra==Extra.Counters -> CounterManager(prefs,save,openEditor) { extra=null }
+                extra==Extra.Gallery -> WidgetGallery(prefs) { extra=null }
+                extra==Extra.Statistics && details!=null -> Statistics(details,app.clock,{extra=null}) { extra=Extra.Share }
+                extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { extra=null }
+                extra==Extra.Note && details!=null -> NotePage(details,LocalDate.ofEpochDay(day),app.clock,save) { extra=null }
+                extra==Extra.Restart && details!=null -> RestartEditor(details,app.clock,{extra=null}) { instant,reason,comment ->
+                    app.commit({ p -> p.editHabit(details.id) {
+                        if (it.epoch!=details.epoch) it else it.restart(instant,app.clock.instant(),reason,comment)
+                    } }) { if (extra==Extra.Restart && statsId==details.id) extra=null }
+                }
+                inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id ->
+                    if (id==TIMER_ID) tab=Tab.Timer else { initialHabit=id; tab=Tab.Home }
+                    inbox=false
+                }
+                widgetId != 0 && !manage -> widgetDraft.SaveableStateProvider(widgetId) {
+                    WidgetSetup(prefs, widgetId, { manage = true }) { selection, look ->
+                        app.commit({ old -> old.configure(widgetId,selection,look) }) {
+                            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                            finish()
                         }
                     }
                 }
+                personalize -> Personalize(prefs,app.clock,save) { personalize=false }
+                manage -> Column {
+                    TopBar(back = { manage = false })
+                    Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor,open={extra=it}) { bell = true } }
+                    Primary(loc("К виджету","Back to widget","Widget’a dön"), prefs.active.isNotEmpty()) { manage = false }
+                }
+                else -> Column(Modifier.fillMaxSize()) {
+                    TopBar(onBell = { inbox = true },unread=prefs.unread,
+                        add=if (tab==Tab.Home && prefs.canAdd) ({ extra=Extra.Counters }) else null)
+                    NavigationSurface(tab, { tab = it }) {
+                        when {
+                            tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
+                            tab == Tab.Settings -> screens.SaveableStateProvider("settings") {
+                                Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
+                            }
+                            prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Glyph(Mark.Watch, 54.dp, lime)
+                                Heading(loc("Выберите счётчик","Choose a counter","Sayaç seç"))
+                                Primary(loc("В настройки","Go to settings","Ayarlara git")) { tab = Tab.Settings }
+                            }
+                            tab == Tab.Calendar -> {
+                                val h=visiblePrefs.active.firstOrNull { it.id==visiblePrefs.selected } ?: visiblePrefs.active.first()
+                                screens.SaveableStateProvider("calendar-"+h.id) {
+                                    CalendarScreen(h,visiblePrefs.active,select,app.clock,save,
+                                        stats={ more(Extra.Statistics,h.id) },
+                                        editDay={ day=it.toEpochDay();more(Extra.Note,h.id) },
+                                        reset={ more(Extra.Restart,h.id) })
+                                }
+                            }
+                            tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save,more)
+                            else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) },more) { id ->
+                                select(id); tab = Tab.Awards
+                            }
+                        }
+                    }
+                }
             }
-        }
     }
+}
 }

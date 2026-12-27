@@ -33,7 +33,8 @@ fun parseRate(text: String): Long? {
 
 @Serializable
 data class RunRecord(val begin: Long, val end: Long, val reason: String = "",
-                     val target: Int? = null, val seen: Boolean = false, val notified: Boolean = false) {
+                     val target: Int? = null, val seen: Boolean = false, val notified: Boolean = false,
+                     val comment: String = "") {
     val days get()=(end-begin)/DAY
 }
 
@@ -63,7 +64,7 @@ data class Journal(
         var previous=-2208988800L
         for (r in runs) {
             require(r.begin>=previous && r.end>r.begin && r.end<=requireNotNull(epoch))
-            require(r.reason.length<=REASON_LIMIT && (r.target==null || r.target in 1..MAX_GOAL))
+            require(r.comment.length<=NOTE_LIMIT && r.reason.length<=REASON_LIMIT && (r.target==null || r.target in 1..MAX_GOAL))
             previous=r.end
         }
         for ((key,note) in notes) {
@@ -81,10 +82,10 @@ fun Prefs.editHabit(id: String, edit: (Habit)->Habit): Prefs {
 
 fun Habit.at(seconds: Long): ZonedDateTime = Instant.ofEpochSecond(seconds).atZone(ZoneId.of(zone))
 
-fun Habit.restart(event: Instant, now: Instant, reason: String): Habit {
+fun Habit.restart(event: Instant, now: Instant, reason: String, comment:String = ""): Habit {
     val from=epoch ?: return this
-    if (event.epochSecond<=from || event>now || reason.length>REASON_LIMIT) return this
-    val record=RunRecord(from,event.epochSecond,reason.trim(),journal.target,journal.seen,journal.notified)
+    if (event.epochSecond<=from || event>now || reason.length>REASON_LIMIT || comment.length>NOTE_LIMIT) return this
+    val record=RunRecord(from,event.epochSecond,reason.trim(),journal.target,journal.seen,journal.notified,comment.trim())
     return copy(epoch=record.end,journal=journal.copy(runs=journal.runs+record,seen=false,notified=false))
 }
 
