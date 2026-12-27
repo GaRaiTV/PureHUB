@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">PureHUB</string>
+    <string name="wide">PureHUB 4×2</string>
+    <string name="square">PureHUB 2×2</string>
+    <string name="pick">Выберите счётчики</string>
+    <string name="wide_desc">Один или два счётчика с датами начала</string>
+    <string name="square_desc">Количество полных дней без дат</string>
+    <style name="PureHUBTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#0868F5</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <string name="preview_alcohol">Без алкоголя</string>
+    <string name="preview_smoke">Без сигарет</string>
+    <string name="preview_a_days">650 дней</string>
+    <string name="preview_b_days">58 дней</string>
+    <string name="preview_a_start">С 16 марта 2025</string>
+    <string name="preview_b_start">С 29 октября 2026</string>
+</resources>
