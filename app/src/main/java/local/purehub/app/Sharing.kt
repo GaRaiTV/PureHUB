@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.*
@@ -39,6 +40,10 @@ fun renderCard(context:Context,h:Habit,now:Instant,format:ShareSize,showName:Boo
     paint.shader=LinearGradient(100f,height.toFloat(),1010f,0f,
         intArrayOf(0xff0b193c.toInt(),0xff0b2031.toInt(),0xff055b5c.toInt()),null,Shader.TileMode.CLAMP)
     canvas.drawRect(0f,0f,1080f,height.toFloat(),paint)
+    // A soft colour wash behind the card uses the counter's own accent.
+    val rgb=tint and 0x00ffffff
+    paint.shader=RadialGradient(1010f,height*.16f,920f,0x3d000000 or rgb,rgb,Shader.TileMode.CLAMP)
+    canvas.drawRect(0f,0f,1080f,height.toFloat(),paint)
     paint.shader=null
     fun label(text:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false,width:Float=940f) {
         paint.style=Paint.Style.FILL
@@ -58,16 +63,31 @@ fun renderCard(context:Context,h:Habit,now:Instant,format:ShareSize,showName:Boo
     logo.setBounds(397,gap.toInt()-32,461,gap.toInt()+32)
     logo.draw(canvas)
     label("PureHUB",585f,gap,52f,white,true)
+    paint.shader=LinearGradient(540-r,y-r,540+r,y+r,0x1cffffff,0x00ffffff,Shader.TileMode.CLAMP)
+    canvas.drawCircle(540f,y,r,paint)
+    paint.shader=null
     paint.style=Paint.Style.STROKE
     paint.strokeCap=Paint.Cap.ROUND
-    paint.strokeWidth=24f
+    paint.strokeWidth=2f
+    paint.color=0x35ffffff
+    canvas.drawCircle(540f,y,r+32f,paint)
+    paint.strokeWidth=(r*2*h.style.weight.ratio).coerceIn(14f,38f)
     paint.color=0x35ffffff
     canvas.drawCircle(540f,y,r,paint)
     val days=h.fullDays(now)
     val target=h.journal.target
-    val fraction=if(target==null) h.reading(now).fraction else (days.toFloat()/target).coerceIn(0f,1f)
+    val fraction=(days.toFloat()/(target?.toLong() ?: h.progress(now).total)).coerceIn(0f,1f)
     paint.color=tint
-    if(fraction>0) canvas.drawArc(RectF(540-r,y-r,540+r,y+r),-90f,360f*fraction,false,paint)
+    if(fraction>0) {
+        canvas.drawArc(RectF(540-r,y-r,540+r,y+r),-90f,360f*fraction,false,paint)
+        val angle=2*Math.PI*fraction-Math.PI/2
+        val x=540f+Math.cos(angle).toFloat()*r
+        val endY=y+Math.sin(angle).toFloat()*r
+        paint.style=Paint.Style.FILL
+        canvas.drawCircle(x,endY,paint.strokeWidth*.72f,paint)
+        paint.color=white
+        canvas.drawCircle(x,endY,paint.strokeWidth*.38f,paint)
+    }
     label(if(showName) h.label else loc("Мой результат","My progress","İlerlemem"),540f,y-r*.55f,r*.145f,soft,false,r*1.39f)
     label(days.toString(),540f,y,r*.71f,white,true,r*1.74f)
     label(unitDays(days),540f,y+r*.53f,r*.17f,tint,true)

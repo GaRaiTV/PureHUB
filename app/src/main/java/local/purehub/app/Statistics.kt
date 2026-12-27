@@ -37,22 +37,32 @@ fun Habit.yearly(year:Int,now:Instant):List<Bucket> {
 }
 
 @Composable
-fun Statistics(h:Habit,clock:Clock,back:()->Unit,share:()->Unit) {
-    val now=liveTime(clock,true)
+fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Unit) {
     val current=YearMonth.from(h.at(now.epochSecond))
-    val first=YearMonth.from(h.at(h.journal.runs.firstOrNull()?.begin ?: requireNotNull(h.epoch)))
+    val first=YearMonth.from(data.first)
     var selected by rememberSaveable(h.id) { mutableStateOf(current.toString()) }
     val month=YearMonth.parse(selected).coerceIn(first,current)
-    val stats=remember(month.year,h,current,h.fullDays(now)) { h.yearly(month.year,now) }
+    val stats=remember(month.year,h,data,h.fullDays(now)) { h.yearly(month.year,now) }
     val detail=stats[month.monthValue-1]
     val rate=h.journal.saving
-    val streak=h.streaks(now)
+    val streak=remember(h,h.fullDays(now)) { h.streaks(now) }
+    val totals=remember(data) { data.totals() }
     val success=if(ink.luminance()>.5f) Color(0xff47d9ad) else Color(0xff008568)
     val reset=if(ink.luminance()>.5f) Color(0xffff9a87) else Color(0xffbd3434)
-    TopBar(back=back)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=18.dp)) {
-        Heading(loc("Статистика","Statistics","İstatistikler"))
-        Text(h.label,Modifier.padding(start=5.dp,bottom=12.dp),fontSize=19.sp,color=secondary)
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=DockSpace),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        StreakCard(streak)
+        Panel {
+            Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(loc("Успешные дни за всё время","Successful days overall","Tüm başarılı günler"),fontWeight=FontWeight.Medium)
+                    Text(if(totals.tracked==0L) loc("Пока нет итогов","No completed dates yet","Henüz sonuç yok")
+                        else loc("${totals.successes} из ${totals.tracked}","${totals.successes} of ${totals.tracked}","${totals.successes} / ${totals.tracked}"),
+                        color=secondary,fontSize=14.sp)
+                }
+                Text(totals.percent?.let { "$it%" } ?: "—",fontWeight=FontWeight.Bold,color=success,fontSize=26.sp)
+            }
+        }
         Panel {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(onClick={ selected=month.minusYears(1).coerceAtLeast(first).toString() },
@@ -115,12 +125,10 @@ fun Statistics(h:Habit,clock:Clock,back:()->Unit,share:()->Unit) {
                 Option(Mark.Wallet,loc("Экономия","Savings","Tasarruf"),rate.amount(detail.full))
             }
         }
-        Section(loc("За всё время","All time","Tüm zamanlar"))
-        Panel {
-            Option(Mark.Cup,loc("Рекорд","Best","Rekor"),daysText(streak.best))
-            Rule()
-            Option(Mark.Target,loc("Всего дней","Total days","Toplam gün"),streak.total.toString())
-        }
+        Text(loc("Процент считается по датам с итогом. Несколько срывов за день влияют на него один раз.",
+            "Only dates with a result count. Several resets on one date count once for this percentage.",
+            "Yalnızca sonucu olan günler sayılır. Aynı gündeki sıfırlamalar oranı bir kez etkiler."),
+            color=secondary,fontSize=14.sp,modifier=Modifier.padding(horizontal=6.dp))
         Primary(loc("Поделиться достижением","Share achievement","Başarıyı paylaş"),action=share)
     }
 }

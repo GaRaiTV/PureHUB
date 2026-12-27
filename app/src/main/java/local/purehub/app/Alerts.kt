@@ -29,3 +29,16 @@ fun AlertOptions.next(now:Instant,zone:ZoneId,last:String?):Instant {
     }
     return now.plusSeconds(DAY)
 }
+
+// A draft deliberately excludes delivery state, dates and the timer's other fields.
+@Serializable
+data class AlertDraft(val daily:Boolean,val minute:Int,val awards:Boolean,
+                      val included:Set<String>,val preferences:Map<String,AlertOptions>,val finish:Boolean?) {
+    constructor(p:Prefs):this(p.daily,p.minute,p.awards,p.habits.filter { it.inSummary }.map { it.id }.toSet(),
+        p.habits.associate { it.id to it.alerts },p.countdown?.notify)
+    fun applyTo(p:Prefs)=p.copy(daily=daily,minute=minute,awards=awards,
+        countdown=if(finish!=null) p.countdown?.copy(notify=finish) else p.countdown,
+        habits=p.habits.map { h ->
+            preferences[h.id]?.let { h.copy(inSummary=h.id in included,alerts=it) } ?: h
+        })
+}

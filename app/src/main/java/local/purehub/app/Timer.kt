@@ -26,12 +26,11 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 @Composable
-fun TimerScreen(timer: Countdown?,clock: Clock,save: Save) {
+fun TimerScreen(timer: Countdown?,clock: Clock,save: Save,scroll:ScrollState,home:()->Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    BackHandler(editing) { editing=false }
     if (timer==null || editing) {
-        TimerForm(timer,clock,{ editing=false }) { next ->
+        TimerForm(timer,clock,{ if(timer==null) home() else editing=false }) { next ->
             save { it.copy(countdown=next) }
             editing=false
         }
@@ -47,7 +46,7 @@ fun TimerScreen(timer: Countdown?,clock: Clock,save: Save) {
     val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale) }
     val app=LocalContext.current.applicationContext as HubApp
     LaunchedEffect(finished,timer) { if(finished && timer.notify && !timer.notified) app.commit() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace),
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=DockSpace),
         horizontalAlignment=Alignment.CenterHorizontally) {
         Text(timer.title,modifier=Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold,
             fontSize=28.sp,lineHeight=32.sp,textAlign=TextAlign.Center)
@@ -120,9 +119,13 @@ private fun TimerForm(previous: Countdown?, clock: Clock, cancel: () -> Unit, st
     val context=LocalContext.current
     val zone=remember { ZoneId.of(previous?.zone ?: ZoneId.systemDefault().id) }
     var title by rememberSaveable { mutableStateOf(previous?.title.orEmpty()) }
-    var begin by rememberSaveable { mutableLongStateOf(previous?.begin ?: clock.instant().truncatedTo(ChronoUnit.MINUTES).epochSecond) }
-    var end by rememberSaveable { mutableLongStateOf(previous?.end ?: Instant.ofEpochSecond(begin).atZone(zone).plusDays(30).toEpochSecond()) }
+    val originalStart=rememberSaveable { previous?.begin ?: clock.instant().truncatedTo(ChronoUnit.MINUTES).epochSecond }
+    val originalEnd=rememberSaveable { previous?.end ?: Instant.ofEpochSecond(originalStart).atZone(zone).plusDays(30).toEpochSecond() }
+    var begin by rememberSaveable { mutableLongStateOf(originalStart) }
+    var end by rememberSaveable { mutableLongStateOf(originalEnd) }
     var alarm by rememberSaveable { mutableStateOf(previous?.notify ?: false) }
+    val changed=title.trim()!=previous?.title.orEmpty() || begin!=originalStart || end!=originalEnd || alarm!=(previous?.notify ?: false)
+    guardedBack(changed,cancel)
     var denied by remember { mutableStateOf(false) }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         alarm=granted && context.notificationsAllowed()
@@ -148,10 +151,10 @@ private fun TimerForm(previous: Countdown?, clock: Clock, cancel: () -> Unit, st
         if(denied) TextButton(onClick={
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,"package:${context.packageName}".toUri()))
         }) { Text(loc("Разрешить уведомления в Android","Allow notifications in Android","Android bildirimlerine izin ver")) }
-        Primary(if(previous==null) loc("Создать таймер","Create timer","Zamanlayıcı oluştur") else loc("Сохранить","Save","Kaydet"),end>begin) {
+        EditActions(end>begin && (previous==null || changed),cancel,
+            if(previous==null) loc("Создать таймер","Create timer","Zamanlayıcı oluştur") else loc("Сохранить","Save","Kaydet")) {
             val done=end<=clock.instant().epochSecond
             store(Countdown(title.trim().ifEmpty { loc("Мой таймер","My timer","Zamanlayıcım") },begin,end,zone.id,alarm,done))
         }
-        if(previous!=null) TextButton(onClick=cancel) { Text(loc("Отмена","Cancel","İptal")) }
     }
 }

@@ -63,7 +63,7 @@ fun liveTime(clock: Clock, visible: Boolean): Instant {
 }
 
 @Composable
-fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, more: (Extra,String)->Unit, awards: (String) -> Unit) {
+fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, more: (Extra,String)->Unit, scroll:ScrollState) {
     val pages = prefs.active
     val tap = pulse()
     val scope = rememberCoroutineScope()
@@ -78,10 +78,23 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
         val speed = prefs.appearance.speed
         val glide = remember(speed) { tween<Float>(speed.duration(430), easing = FastOutSlowInEasing) }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val diameter = minOf(332.dp, maxWidth*.815f, (maxHeight*.42f).coerceAtLeast(206.dp))
             val strip = if (pages.size>1) 38.dp else 12.dp
+            // Keep the same ring size on adjacent pages. Reserve room for the
+            // tallest card stack, but allow scrolling instead of shrinking text.
+            val look=prefs.appearance
+            val cards=pages.maxOf { h ->
+                val goal=look.showGoal && h.journal.target!=null
+                val saving=look.showSavings && h.journal.saving!=null
+                (if(goal) 94 else 0)+(if(saving) 72 else 0)+
+                    (if((look.showGoal && !goal) || (look.showSavings && !saving)) 58 else 0)
+            }
+            val stacked=maxWidth<340.dp || LocalDensity.current.fontScale>1.08f || language==Language.TR
+            val reserve=DockSpace+strip+(8+45+48+cards+(if(look.motivation) 74 else 0)+
+                (if(stacked) 114 else 58)).dp
+            val diameter = minOf(332.dp, maxWidth*.815f, (maxHeight*.42f).coerceAtLeast(206.dp),
+                (maxHeight-reserve).coerceAtLeast(218.dp))
             // The dot strip is anchored to the ring's bounds, outside the compressed pages.
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=8.dp, bottom=DockSpace)) {
+            Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(top=8.dp, bottom=DockSpace)) {
                 HorizontalPager(state=pager, modifier=Modifier.fillMaxWidth(), key={ pages[it].id },
                     flingBehavior=PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
                     verticalAlignment=Alignment.Top) { page ->
@@ -90,7 +103,6 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                     var period by remember(stored.id) { mutableStateOf(stored.scale) }
                     val habit=remember(stored,period) { stored.copy(scale=period) }
                     val now = liveTime(clock, page == pager.currentPage)
-                    val progress = remember(habit, now.epochSecond) { habit.progress(now) }
                     Column(Modifier.fillMaxWidth().graphicsLayer {
                         val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
                         val travel = offset.absoluteValue
@@ -114,17 +126,13 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                             Spacer(Modifier.width(12.dp))
                             Text(habit.dateLabel, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
                         }
-                        CounterTools(habit,now,save,{ more(Extra.Statistics,habit.id) },page==pager.settledPage && !pager.isScrollInProgress)
-                        if (habit.journal.target==null) {
-                            Spacer(Modifier.height(6.dp))
-                            Panel(onClick = { awards(habit.id) }) { GoalLine(habit,progress,true) }
-                        }
+                        HomeCards(habit,now,save,page==pager.settledPage && !pager.isScrollInProgress)
                         if (prefs.appearance.motivation) {
                             Spacer(Modifier.height(12.dp))
                             Motivation(habit,now)
                         }
                         Spacer(Modifier.height(10.dp))
-                        ResetButton { more(Extra.Restart,habit.id) }
+                        SupportActions(habit,now) { more(Extra.Restart,habit.id) }
                     }
                 }
                 if (pages.size>1) Box(Modifier.align(Alignment.TopCenter).padding(top=diameter)) {
@@ -276,7 +284,7 @@ private fun Motivation(h: Habit, now: Instant) {
     var shift by rememberSaveable(h.id) { mutableIntStateOf(0) }
     val index=Math.floorMod(day+shift+(if(h.custom) h.id.hashCode() else 0),notes.size.toLong()).toInt()
     Panel(onClick={ shift=(shift+1)%notes.size }) {
-        Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal=14.dp,vertical=11.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min=62.dp).padding(horizontal=14.dp,vertical=9.dp),
             verticalAlignment=Alignment.CenterVertically) {
             Glyph(Mark.Sun,32.dp)
             Spacer(Modifier.width(12.dp))
@@ -325,16 +333,14 @@ fun HabitChooser(choices:List<Habit>, habit:Habit, select:(String)->Unit) {
 }
 
 @Composable
-fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more:(Extra,String)->Unit) {
+fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, more:(Extra,String)->Unit) {
     val now = liveTime(clock, true)
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
-    val progress = habit.progress(now)
+    val progress = remember(habit,now.epochSecond) { habit.progress(now,showUpcoming=true) }
     val days = habit.fullDays(now)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
         Heading(loc("Награды","Awards","Ödüller"))
         HabitChooser(prefs.active,habit,select)
-        Spacer(Modifier.height(6.dp))
-        CounterTools(habit,now,save,{ more(Extra.Statistics,habit.id) },true)
         Spacer(Modifier.height(10.dp))
         Panel {
             GoalLine(habit, progress, false)
@@ -370,6 +376,20 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more
                     }
                 }
                 if (goals.size < columns) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        Section(loc("Предстоящие награды","Upcoming awards","Yaklaşan ödüller"))
+        Panel {
+            progress.upcoming.forEachIndexed { index,goal ->
+                if(index>0) Rule()
+                Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=15.dp,vertical=8.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Glyph(badges[goal.badge],26.dp,secondary)
+                    Spacer(Modifier.width(12.dp))
+                    Text(goal.label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                    Glyph(Mark.Lock,17.dp,secondary)
+                }
             }
         }
     }

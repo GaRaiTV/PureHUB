@@ -121,9 +121,16 @@ data class Prefs(
 
 const val DAY = 86400L
 data class Goal(val at: Instant, val label: String, val badge: Int)
-data class Progress(val earned: List<Goal>, val next: Goal, val total: Long, val left: Long, val percent: Int)
+data class Progress(val earned: List<Goal>, val next: Goal, val total: Long, val left: Long, val percent: Int,
+                    val upcoming: List<Goal>)
 
-fun Habit.progress(now: Instant): Progress {
+// Round to the nearest integer. An unfinished milestone never displays 100%.
+fun progressPercent(done:Long,total:Long):Int {
+    require(total>0)
+    return if (done>=total) 100 else ((done.coerceAtLeast(0)*100+total/2)/total).toInt().coerceAtMost(99)
+}
+
+fun Habit.progress(now: Instant, showUpcoming:Boolean=false): Progress {
     val origin = start
     val base = origin.toInstant()
     fun fixed(days: Long, badge: Int) = Goal(base.plusSeconds(days * DAY), daysText(days), badge)
@@ -133,11 +140,13 @@ fun Habit.progress(now: Instant): Progress {
     var y = 3L
     while (goals.last().at <= now) goals.add(year(y++))
     val i = goals.indexOfFirst { it.at > now }
+    if(showUpcoming) while(goals.size<i+5) goals.add(year(y++))
     val next = goals[i]
     val span = next.at.epochSecond - base.epochSecond
-    return Progress(goals.take(i), next, (span + DAY - 1) / DAY,
+    val total=(span + DAY - 1) / DAY
+    return Progress(goals.take(i), next, total,
         (next.at.epochSecond - now.epochSecond + DAY - 1) / DAY,
-        (elapsed(now) * 100 / span).toInt())
+        progressPercent(fullDays(now),total),if(showUpcoming) goals.drop(i+1).take(4) else emptyList())
 }
 
 fun Habit.target(goal: Goal) = kind?.let { "${goal.label} ${it.suffix}" } ?: "$label · ${goal.label}"

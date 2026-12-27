@@ -38,6 +38,15 @@ data class RunRecord(val begin: Long, val end: Long, val reason: String = "",
     val days get()=(end-begin)/DAY
 }
 
+enum class Mood(val face:String,private val text:Words) {
+    VeryLow("😔",Words("Очень тяжело","Very low","Çok kötü")),
+    Low("🙁",Words("Грустно","Sad","Üzgün")),
+    Neutral("😐",Words("Спокойно","Neutral","Sakin")),
+    Good("🙂",Words("Хорошо","Good","İyi")),
+    Great("😄",Words("Отлично","Great","Harika"));
+    val label get()=text.value
+}
+
 @Serializable
 data class Journal(
     val saving: Saving? = null,
@@ -45,7 +54,8 @@ data class Journal(
     val seen: Boolean = false,
     val notified: Boolean = false,
     val runs: List<RunRecord> = emptyList(),
-    val notes: Map<String,String> = emptyMap()
+    val notes: Map<String,String> = emptyMap(),
+    val moods: Map<String,Mood> = emptyMap()
 ) {
     fun setTarget(days: Int?): Journal {
         if (days==target || (days!=null && days !in 1..MAX_GOAL)) return this
@@ -57,6 +67,11 @@ data class Journal(
         if (clean.length>NOTE_LIMIT) return this
         return copy(notes=if(clean.isEmpty()) notes-key else notes+(key to clean))
     }
+    fun withMood(date:LocalDate,mood:Mood?):Journal {
+        val key=date.toString()
+        return copy(moods=if(mood==null) moods-key else moods+(key to mood))
+    }
+
     fun validate(epoch: Long?, today: LocalDate) {
         require(target==null || target in 1..MAX_GOAL)
         require(saving==null || saving.minor in 1..MAX_RATE)
@@ -66,6 +81,10 @@ data class Journal(
             require(r.begin>=previous && r.end>r.begin && r.end<=requireNotNull(epoch))
             require(r.comment.length<=NOTE_LIMIT && r.reason.length<=REASON_LIMIT && (r.target==null || r.target in 1..MAX_GOAL))
             previous=r.end
+        }
+        for (key in moods.keys) {
+            val date=LocalDate.parse(key)
+            require(date.toString()==key && date.year>=1899 && date<=today)
         }
         for ((key,note) in notes) {
             val date=LocalDate.parse(key)
@@ -114,7 +133,17 @@ class MonthLog(h: Habit, val today: LocalDate) {
     private val periods = h.journal.runs.map { h.at(it.begin).toLocalDate() to h.at(it.end).toLocalDate() } +
         (h.start.toLocalDate() to today)
     private val events=h.journal.runs.groupingBy { h.at(it.end).toLocalDate() }.eachCount()
-    val first=minOf(periods.first().first,h.journal.notes.keys.minOrNull()?.let(LocalDate::parse) ?: today,today)
+    val first=minOf(periods.first().first,h.journal.notes.keys.minOrNull()?.let(LocalDate::parse) ?: today,
+        h.journal.moods.keys.minOrNull()?.let(LocalDate::parse) ?: today,today)
+
+    // Intervals are half-open. A reset day can also be the first day of the next
+    // interval. Count that date exactly once, even after several resets.
+    fun totals(): CalendarTotals {
+        val successes=periods.sumOf { (start,end) ->
+            (end.toEpochDay()-start.toEpochDay() - if(start in events) 1 else 0).coerceAtLeast(0)
+        }
+        return CalendarTotals(successes,events.size)
+    }
 
     fun kind(day: LocalDate): DayKind {
         if (day>today) return DayKind.Blank
@@ -134,4 +163,10 @@ class MonthLog(h: Habit, val today: LocalDate) {
         }
         return PeriodCount(success,resets)
     }
+}
+
+
+data class CalendarTotals(val successes:Long,val resetDates:Int) {
+    val tracked get()=successes+resetDates
+    val percent get()=if(tracked==0L) null else progressPercent(successes,tracked)
 }

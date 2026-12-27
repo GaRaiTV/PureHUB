@@ -26,7 +26,7 @@ private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val countdown: Countdown? = null, val appearance: Appearance = Appearance())
 
 object Backup {
-    private const val FORMAT = "PureHUB/6"
+    private const val FORMAT = "PureHUB/7"
     const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
@@ -47,7 +47,7 @@ object Backup {
         val file=Json.decodeFromString<CopyFile>(out.toByteArray().decodeToString(throwOnInvalidSequence=true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5","PureHUB/6",FORMAT) && file.minute in 0..1439 && file.selected in keys)
         require(file.appearance.valid())
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
@@ -60,8 +60,8 @@ object Backup {
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
             val zone=ZoneId.of(row.zone)
-            require(file.format in setOf("PureHUB/4","PureHUB/5",FORMAT) || row.journal==Journal())
-            require(row.alerts.valid() && (file.format in setOf("PureHUB/5",FORMAT) || row.alerts==AlertOptions()))
+            require(file.format in setOf("PureHUB/4","PureHUB/5","PureHUB/6",FORMAT) || row.journal==Journal())
+            require(row.alerts.valid() && (file.format in setOf("PureHUB/5","PureHUB/6",FORMAT) || row.alerts==AlertOptions()))
             row.journal.validate(row.epoch,now.atZone(zone).toLocalDate())
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
             if (row.id !in ids) {
@@ -122,7 +122,7 @@ fun BackupControls(first: Boolean = false) {
         })
     }
     if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text(loc("Сохранить копию?","Save backup?","Yedek kaydedilsin mi?")) },
-        text={ Text(loc("Файл JSON содержит счётчики, таймер, цели, расходы, заметки, причины срывов и комментарии без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.","This unencrypted JSON includes counters, timer, goals, spending, notes, reset reasons and comments. Use a private folder. Cloud drives upload the file.","Şifrelenmemiş JSON sayaçları, zamanlayıcıyı, hedefleri, harcamaları, notları, sıfırlama nedenlerini ve yorumları içerir. Özel bir klasör seç. Bulut sürücüsü dosyayı sunucuya yükler.")) },
+        text={ Text(loc("Файл JSON содержит счётчики, таймер, цели, расходы, заметки, настроение, причины срывов и комментарии без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.","This unencrypted JSON includes counters, timer, goals, spending, notes, moods, reset reasons and comments. Use a private folder. Cloud drives upload the file.","Şifrelenmemiş JSON sayaçları, zamanlayıcıyı, hedefleri, harcamaları, notları, ruh halini, sıfırlama nedenlerini ve yorumları içerir. Özel bir klasör seç. Bulut sürücüsü dosyayı sunucuya yükler.")) },
         confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text(loc("Выбрать папку","Choose folder","Klasör seç")) } },
         dismissButton={ TextButton(onClick={ warning=false }) { Text(loc("Отмена","Cancel","İptal")) } })
     pending?.let { copy ->

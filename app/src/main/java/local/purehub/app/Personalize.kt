@@ -21,102 +21,116 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.Clock
+import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
-@Composable
-fun Personalize(prefs: Prefs, clock: Clock, save: Save, back: () -> Unit) {
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    val habit=prefs.active.find { it.id==editing }
-    val scroll=rememberScrollState()
-    if (habit!=null) {
-        BackHandler { editing=null }
-        StyleEditor(habit,clock,{ editing=null }) { style ->
-            save { state ->
-                state.habits.find { it.id==habit.id }?.let { state.update(it.copy(style=style)) } ?: state
-            }
-            editing=null
-        }
-        return
+@Serializable
+data class LayoutDraft(val look:Appearance,val order:List<String>,val styles:Map<String,CounterStyle>) {
+    constructor(prefs:Prefs):this(prefs.appearance,prefs.active.map { it.id },prefs.active.associate { it.id to it.style })
+    fun applyTo(p:Prefs):Prefs {
+        val ordered=p.reorder(order)
+        return ordered.copy(appearance=look,habits=ordered.habits.map { h ->
+            styles[h.id]?.let { h.copy(style=it) } ?: h
+        })
     }
-    val look=prefs.appearance
-    var transparency by remember(look.transparency) { mutableIntStateOf(look.transparency) }
-    TopBar(back=back)
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=20.dp)) {
-        Heading(loc("Персонализация","Personalisation","Kişiselleştirme"))
-        if (prefs.active.isNotEmpty()) {
-            Section(loc("Счётчики","Counters","Sayaçlar"))
-            CounterList(prefs.active,{ editing=it },{ order -> save { it.reorder(order) } })
-            Text(if(prefs.active.size>1) loc("Нажми на название, чтобы оформить кольцо. Потяни за три полоски справа, чтобы поменять порядок.","Tap a name to style its ring. Drag the handle on the right to reorder.","Halkayı düzenlemek için ada dokun. Sırayı değiştirmek için sağdaki üç çizgiyi sürükle.")
-                else loc("Нажми на название, чтобы выбрать цвет, толщину кольца и значок.","Tap a name to choose the colour, ring thickness and icon.","Renk, halka kalınlığı ve simge için ada dokun."),
-                Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
-        } else Text(loc("Включи счётчик в настройках, чтобы изменить его оформление.","Enable a counter in Settings to personalise it.","Görünümü değiştirmek için ayarlardan bir sayaç aç."),color=secondary)
-        DesignControls(look,save)
-        Section(loc("Главная","Home","Ana sayfa"))
-        Panel {
-            Option(Mark.Sun,loc("Фразы дня","Daily messages","Günün sözleri"),checked=look.motivation,toggle={ show ->
-                save { it.copy(appearance=it.appearance.copy(motivation=show)) }
-            })
-            Rule()
-            Column(Modifier.padding(horizontal=15.dp,vertical=12.dp)) {
-                Text(loc("Скорость анимации","Animation speed","Animasyon hızı"),fontSize=17.sp,fontWeight=FontWeight.Medium)
-                Segments(Speed.entries,look.speed,{ it.label }) { speed ->
-                    save { it.copy(appearance=it.appearance.copy(speed=speed)) }
+}
+
+@Composable
+fun Personalize(prefs: Prefs, clock: Clock, save: Save, preview:(Appearance?)->Unit, back: () -> Unit) {
+    val initial=remember { LayoutDraft(prefs) }
+    var layout by draft(initial)
+    val look=layout.look
+    val active=remember(prefs,layout) { layout.applyTo(prefs).active }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val habit=active.find { it.id==editing }
+    val scroll=rememberScrollState()
+    DisposableEffect(Unit) { onDispose { preview(null) } }
+    SideEffect { preview(look) }
+    val dirty=layout!=initial
+    val leave=guardedBack(dirty,back)
+    fun change(f:(Appearance)->Appearance) { layout=layout.copy(look=f(layout.look)) }
+    TopBar(back=leave)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom=8.dp)) {
+            Heading(loc("Персонализация","Personalisation","Kişiselleştirme"))
+            if (active.isNotEmpty()) {
+                Section(loc("Счётчики","Counters","Sayaçlar"))
+                CounterList(active,{ editing=if(editing==it) null else it },{ order -> layout=layout.copy(order=order) })
+                if(habit!=null) key(habit.id) {
+                    StyleChoices(habit,clock) { style ->
+                        layout=layout.copy(styles=layout.styles+(habit.id to style))
+                    }
+                } else {
+                    Text(loc("Нажми на имя для настройки кольца. Потяни за полоски, чтобы изменить порядок.",
+                        "Tap a name to style its ring. Drag the handle to reorder.",
+                        "Halkayı düzenlemek için ada dokun. Sırayı değiştirmek için çizgileri sürükle."),
+                        Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
+                }
+            }
+            DesignControls(look,::change)
+            Section(loc("Главная","Home","Ana sayfa"))
+            Panel {
+                Option(Mark.Target,loc("Личная цель","Personal goal","Kişisel hedef"),checked=look.showGoal,
+                    toggle={ on -> change { it.copy(showGoal=on) } })
+                Rule()
+                Option(Mark.Wallet,loc("Экономия","Savings","Tasarruf"),checked=look.showSavings,
+                    toggle={ on -> change { it.copy(showSavings=on) } })
+                Rule()
+                Option(Mark.Sun,loc("Фразы дня","Daily messages","Günün sözleri"),checked=look.motivation,
+                    toggle={ on -> change { it.copy(motivation=on) } })
+            }
+            Section(loc("Скорость анимации","Animation speed","Animasyon hızı"))
+            Segments(Speed.entries,look.speed,{ it.label }) { speed -> change { it.copy(speed=speed) } }
+            Section(loc("Нижняя панель","Bottom bar","Alt çubuk"))
+            Panel {
+                Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
+                    SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),look.transparency) { n ->
+                        change { it.copy(transparency=n) }
+                    }
                 }
             }
         }
-        Section(loc("Нижняя панель","Bottom bar","Alt çubuk"))
-        Panel {
-            Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
-                SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),transparency,finished={
-                    val value=transparency
-                    save { it.copy(appearance=it.appearance.copy(transparency=value)) }
-                }) { transparency=it }
-            }
-        }
-        CompositionLocalProvider(LocalAppearance provides look.copy(transparency=transparency)) {
-            Box(Modifier.padding(top=12.dp).clearAndSetSemantics { contentDescription=loc("Образец нижней панели","Bottom bar preview","Alt çubuk önizlemesi") }) {
-                Dock(Tab.Home,{},preview=true)
-            }
+        EditActions(dirty,back) {
+            val result=layout
+            save { result.applyTo(it) }
+            back()
         }
     }
 }
 
 @Composable
-private fun DesignControls(look:Appearance,save:Save) {
-    fun apply(change:(Appearance)->Appearance) {
-        save { it.copy(appearance=change(it.appearance)) }
-    }
-    var frost by remember(look.frost) { mutableIntStateOf(look.frost) }
-    var shine by remember(look.shine) { mutableIntStateOf(look.shine) }
+private fun DesignControls(look:Appearance,change:((Appearance)->Appearance)->Unit) {
     Section(loc("Стиль интерфейса","Interface style","Arayüz stili"))
     Segments(listOf(false,true),look.glass,{
         if(it) loc("Жидкое стекло","Liquid glass","Sıvı cam") else loc("Классика","Classic","Klasik")
-    }) { glass -> apply { it.copy(glass=glass,reducedEffects=glass && it.reducedEffects) } }
+    }) { glass -> change { it.copy(glass=glass,reducedEffects=glass && it.reducedEffects) } }
     if (look.glass) {
         Spacer(Modifier.height(12.dp))
         Panel {
-            Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
-                Text(loc("Оттенок · ","Tint · ","Renk · ")+look.tint.label,
+            Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)) {
+                Text(loc("Оттенок · ","Tint · ","Renk · ")+(look.neutral?.label ?: look.tint.label),
                     fontSize=16.sp,modifier=Modifier.padding(vertical=8.dp))
-                ColorChoices(RingTone.entries,look.tint,{ it.label },{ it.tint }) { tint ->
-                    apply { it.copy(tint=tint) }
+                ColorChoices(RingTone.entries,look.tint.takeIf { look.neutral==null },{ it.label },{ it.tint }) { tint ->
+                    change { it.copy(tint=tint,neutral=null) }
+                }
+                ColorChoices(Neutral.entries,look.neutral,{ it.label },{ Color(it.argb) }) { tint ->
+                    change { it.copy(neutral=tint) }
+                }
+                SliderLevel(loc("Прозрачность стекла","Glass transparency","Cam saydamlığı"),look.glassTransparency) { value ->
+                    change { it.copy(glassTransparency=value) }
                 }
                 if (!look.reducedEffects) {
-                    SliderLevel(loc("Блики","Highlights","Parlaklık"),shine,finished={
-                        val value=shine
-                        apply { it.copy(shine=value) }
-                    }) { shine=it }
+                    SliderLevel(loc("Блики","Highlights","Parlaklık"),look.shine) { value -> change { it.copy(shine=value) } }
                     if(android.os.Build.VERSION.SDK_INT>=31) {
-                        SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),frost,finished={
-                            val value=frost
-                            apply { it.copy(frost=value) }
-                        }) { frost=it }
+                        SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),look.frost) { value ->
+                            change { it.copy(frost=value) }
+                        }
                     }
                 }
             }
             Rule()
             Option(Mark.Bolt,loc("Упростить эффекты","Reduce effects","Efektleri azalt"),checked=look.reducedEffects,
-                toggle={ reduce -> apply { it.copy(reducedEffects=reduce) } })
+                toggle={ reduce -> change { it.copy(reducedEffects=reduce) } })
         }
         Text(loc("В упрощённом режиме отключаются размытие, свечение и блики.",
             "Reduced effects turns off blur, glow and highlights.",
@@ -190,47 +204,41 @@ private fun CounterList(active: List<Habit>, edit: (String)->Unit, commit: (List
 }
 
 @Composable
-private fun StyleEditor(habit: Habit, clock: Clock, cancel: ()->Unit, apply: (CounterStyle)->Unit) {
-    var tone by rememberSaveable(habit.id) { mutableStateOf(habit.style.tone) }
-    var symbol by rememberSaveable(habit.id) { mutableStateOf(habit.style.symbol) }
-    var weight by rememberSaveable(habit.id) { mutableStateOf(habit.style.weight) }
-    val draft=habit.copy(style=CounterStyle(tone,weight,symbol))
+fun StyleChoices(habit:Habit, clock:Clock, change:(CounterStyle)->Unit) {
+    val style=habit.style
     val sample=remember { clock.instant() }
-    TopBar(back=cancel)
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Heading(loc("Вид счётчика","Counter style","Sayaç görünümü"))
-            Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) { Ring(draft,sample,preview=true) }
-            Section(loc("Цвет · ${tone.label}","Colour · ${tone.label}","Renk · ${tone.label}"))
-            ColorChoices(RingTone.entries,tone,{ it.label },{ it.tint }) { tone=it }
-            Section(loc("Толщина кольца","Ring thickness","Halka kalınlığı"))
-            Segments(Weight.entries,weight,{ it.label }) { weight=it }
-            Section(loc("Значок · ${symbol.label}","Icon · ${symbol.label}","Simge · ${symbol.label}"))
-            Column(Modifier.selectableGroup()) {
-                Symbol.entries.chunked(6).forEach { symbols ->
-                    Row(Modifier.fillMaxWidth()) {
-                        symbols.forEach { item ->
-                            Box(Modifier.weight(1f).height(47.dp).clip(CircleShape)
-                                .background(if (symbol==item) accent.copy(.14f) else Color.Transparent)
-                                .selectable(symbol==item,role=Role.RadioButton) { symbol=item }
-                                .semantics { contentDescription=item.label },contentAlignment=Alignment.Center) {
-                                Glyph(habit.copy(style=habit.style.copy(symbol=item)).mark,24.dp,
-                                    if(symbol==item) accent else ink)
-                            }
+    Spacer(Modifier.height(10.dp))
+    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) { Ring(habit,sample,preview=true) }
+    Section(loc("Значок · ","Icon · ","Simge · ")+style.symbol.label)
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(6.dp).selectableGroup()) {
+            Symbol.entries.drop(1).chunked(6).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { item ->
+                        val picked=item==style.symbol
+                        Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
+                            .background(if(picked) accent.copy(.14f) else Color.Transparent)
+                            .selectable(picked,role=Role.RadioButton) {
+                                change(style.copy(symbol=if(picked) Symbol.Default else item))
+                            }.semantics { contentDescription=item.label },contentAlignment=Alignment.Center) {
+                            Glyph(Mark.valueOf(item.name),24.dp,if(picked) accent else ink)
                         }
                     }
                 }
             }
-            TextButton(onClick={ tone=RingTone.Lime; symbol=Symbol.Default; weight=Weight.Regular }) {
-                Text(loc("Вернуть стандартный вид","Restore defaults","Varsayılana dön"))
-            }
         }
-        Primary(loc("Сохранить","Save","Kaydet")) { apply(draft.style) }
+    }
+    Section(loc("Цвет · ","Colour · ","Renk · ")+style.tone.label)
+    ColorChoices(RingTone.entries,style.tone,{ it.label },{ it.tint }) { change(style.copy(tone=it)) }
+    Section(loc("Толщина кольца","Ring thickness","Halka kalınlığı"))
+    Segments(Weight.entries,style.weight,{ it.label }) { change(style.copy(weight=it)) }
+    TextButton(onClick={ change(CounterStyle()) }) {
+        Text(loc("Вернуть стандартный вид","Restore defaults","Varsayılana dön"))
     }
 }
 
 @Composable
-fun <T> ColorChoices(values: List<T>, current: T, label: (T)->String,
+fun <T> ColorChoices(values: List<T>, current: T?, label: (T)->String,
                      color: @Composable (T)->Color, choose: (T)->Unit) {
     Row(Modifier.fillMaxWidth().selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
         values.forEach { item ->
@@ -246,12 +254,14 @@ fun <T> ColorChoices(values: List<T>, current: T, label: (T)->String,
 }
 
 @Composable
-private fun <T> Segments(values: List<T>, current: T, label: (T)->String, choose: (T)->Unit) {
-    Row(Modifier.fillMaxWidth().padding(top=7.dp).clip(CircleShape).background(track).padding(3.dp).selectableGroup()) {
+fun <T> Segments(values: List<T>, current: T, label: (T)->String, choose: (T)->Unit) {
+    val flow=flowPill(values.indexOf(current).coerceAtLeast(0),values.size)
+    val tint=accent
+    Row(Modifier.fillMaxWidth().padding(top=7.dp).panelMaterial(CircleShape).padding(3.dp)
+        .drawBehind { flow.draw(this,tint) }.selectableGroup()) {
         values.forEach { item ->
             val selected=item==current
             Box(Modifier.weight(1f).heightIn(min=42.dp).clip(CircleShape)
-                .background(if (selected) accent else Color.Transparent)
                 .selectable(selected,role=Role.RadioButton) { choose(item) },contentAlignment=Alignment.Center) {
                 Text(label(item),fontSize=15.sp,lineHeight=18.sp,textAlign=TextAlign.Center,
                     color=if(selected) MaterialTheme.colorScheme.onPrimary else ink)

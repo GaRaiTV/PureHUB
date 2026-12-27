@@ -30,7 +30,7 @@ val DockSpace:Dp
 // The scene is recorded once, then only its bottom edge is replayed with blur.
 // All navigation controls are drawn afterwards so their labels stay sharp.
 @Composable
-fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable BoxScope.() -> Unit) {
+fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false, content: @Composable BoxScope.() -> Unit) {
     val scene = rememberGraphicsLayer()
     val mist = rememberGraphicsLayer()
     val events = remember { Channel<Unit>(Channel.CONFLATED) }
@@ -69,6 +69,11 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable
     }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().nestedScroll(observer).drawWithContent {
+            if(nested) {
+                // Fixed form buttons end above the dock and must never be blurred.
+                drawContent()
+                return@drawWithContent
+            }
             val bottom=(size.height-insets.getBottom(this)).coerceAtLeast(1f)
             val top=(bottom-106.dp.toPx()-28.dp.toPx()*lift).coerceAtLeast(0f)
             val h=size.height-top
@@ -111,12 +116,12 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable
             },content=content)
         }
         Box(Modifier.align(Alignment.BottomCenter)
-            .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))) { Dock(selected,change) }
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))) { Dock(selected,change,allowReselect=nested) }
     }
 }
 
 @Composable
-fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false) {
+fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false, allowReselect:Boolean=false) {
     val tap=pulse()
     val prefs=LocalAppearance.current
     val opacity=1f-prefs.transparency.coerceIn(0,100)/100f
@@ -144,7 +149,7 @@ fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false) {
                 val zoom by animateFloatAsState(if(active && !prefs.reducedEffects) 1.09f else 1f,
                     spring(.7f,390f*prefs.speed.factor*prefs.speed.factor),label="Icon")
                 Column(Modifier.weight(1f).height(52.dp).clip(shape)
-                    .selectable(active,enabled=!preview,role=Role.Tab) { if(!active) { tap(); change(tab) } },
+                    .selectable(active,enabled=!preview,role=Role.Tab) { if(!active || allowReselect) { tap(); change(tab) } },
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Box(Modifier.graphicsLayer { scaleX=zoom;scaleY=zoom }) {
                         Glyph(tab.icon,21.dp,color,active && tab==Tab.Home)

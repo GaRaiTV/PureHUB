@@ -13,7 +13,7 @@ class ReleaseTenTest {
 
     @Test fun buildNineDataRetainsScalesGoalsAndAlerts() {
         val old=prefs.update(previous.restart(now.minusSeconds(8*DAY),now,"Событие"))
-        val input=Backup.encode(old).decodeToString().replace("PureHUB/6","PureHUB/5")
+        val input=Backup.encode(old).decodeToString().replace("PureHUB/7","PureHUB/5")
         val restored=Backup.decode(input.byteInputStream(),now)
         assertEquals(old,restored)
         assertFalse(restored.appearance.glass)

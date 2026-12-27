@@ -17,7 +17,17 @@ enum class RingTone(private val labelText: Words, val light: Long, val dark: Lon
 enum class Symbol(private val labelText: Words) {
     Default(Words("По умолчанию","Default","Varsayılan")), Sprout(Words("Росток","Sprout","Filiz")), Sun(Words("Солнце","Sun","Güneş")), Star(Words("Звезда","Star","Yıldız")),
     Heart(Words("Сердце","Heart","Kalp")), Bolt(Words("Молния","Lightning","Şimşek")), Gem(Words("Кристалл","Gem","Kristal")), Crown(Words("Корона","Crown","Taç")),
-    Watch(Words("Часы","Watch","Saat")), Cup(Words("Кубок","Trophy","Kupa")), Moon(Words("Луна","Moon","Ay")), Drop(Words("Капля","Drop","Damla"));
+    Watch(Words("Часы","Watch","Saat")), Cup(Words("Кубок","Trophy","Kupa")), Moon(Words("Луна","Moon","Ay")), Drop(Words("Капля","Drop","Damla")),
+    Smoke(Words("Сигарета","Cigarette","Sigara")), Glass(Words("Бокал","Glass","Kadeh")),
+    Cake(Words("Кекс","Cupcake","Kek")), Tea(Words("Чашка","Mug","Fincan")),
+    Phone(Words("Телефон","Phone","Telefon")), Wallet(Words("Кошелёк","Wallet","Cüzdan")),
+    Target(Words("Мишень","Target","Hedef tahtası")), Medal(Words("Медаль","Medal","Madalya")),
+    Book(Words("Книга","Book","Kitap")), Dumbbell(Words("Гантель","Dumbbell","Dambıl")),
+    Leaf(Words("Лист","Leaf","Yaprak")), Music(Words("Музыка","Music","Müzik")),
+    Walk(Words("Прогулка","Walking","Yürüyüş")), Mountain(Words("Горы","Mountains","Dağlar")),
+    Apple(Words("Яблоко","Apple","Elma")), Bed(Words("Сон","Sleep","Uyku")),
+    Game(Words("Игры","Gaming","Oyun")), Smile(Words("Улыбка","Smile","Gülümseme")),
+    Lotus(Words("Лотос","Lotus","Lotus"));
 
     val label get()=labelText.value
 }
@@ -36,6 +46,15 @@ enum class Speed(private val labelText: Words, val factor: Float) {
 @Serializable
 data class CounterStyle(val tone: RingTone = RingTone.Lime, val weight: Weight = Weight.Regular,
                         val symbol: Symbol = Symbol.Default)
+enum class Neutral(private val title:Words, val argb:Long) {
+    White(Words("Чистый белый","Pure white","Saf beyaz"),0xFFFFFFFF),
+    Milk(Words("Молочный","Milk","Süt beyazı"),0xFFF5F5F7),
+    Silver(Words("Серебристый","Silver","Gümüş"),0xFFC7C7CC),
+    Graphite(Words("Графитовый","Graphite","Grafit"),0xFF2C2C2E),
+    Black(Words("Глубокий чёрный","Deep black","Derin siyah"),0xFF09090B);
+    val label get()=title.value
+}
+
 @Serializable
 data class Appearance(
     val transparency: Int = 31,
@@ -45,9 +64,13 @@ data class Appearance(
     val frost: Int = 64,
     val shine: Int = 62,
     val tint: RingTone = RingTone.Sky,
-    val reducedEffects: Boolean = false
+    val reducedEffects: Boolean = false,
+    val neutral: Neutral? = null,
+    val glassTransparency: Int = transparency,
+    val showGoal: Boolean = true,
+    val showSavings: Boolean = true
 ) {
-    fun valid() = transparency in 0..100 && frost in 0..100 && shine in 0..100
+    fun valid() = transparency in 0..100 && frost in 0..100 && shine in 0..100 && glassTransparency in 0..100
 }
 
 // Update active slots only. Don't revive deleted counters, reorder hidden ones or overwrite

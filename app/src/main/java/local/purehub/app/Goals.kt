@@ -26,26 +26,8 @@ import kotlin.math.*
 private enum class Tool { Goal, Saving }
 
 @Composable
-private fun RowScope.ToolButton(mark: Mark, name: String, onClick: ()->Unit) {
-    val tap=pulse()
-    val compact=LocalDensity.current.fontScale>1.18f
-    BoxWithConstraints(Modifier.weight(1f).then(if(LocalAppearance.current.glass) Modifier.lens(CircleShape) else Modifier.clip(CircleShape).background(accent.copy(.08f)))
-        .clickable(role=Role.Button) { tap(); onClick() }.heightIn(min=44.dp),
-        contentAlignment=Alignment.Center) {
-        val stack=compact || maxWidth<108.dp || name.length>10
-        if (stack) Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.padding(vertical=5.dp)) {
-            Glyph(mark,18.dp,accent)
-            Fitted(name,this@BoxWithConstraints.maxWidth-6.dp,23.dp,14.sp,FontWeight.Medium,ink)
-        } else Row(verticalAlignment=Alignment.CenterVertically) {
-            Glyph(mark,18.dp,accent)
-            Spacer(Modifier.width(5.dp))
-            Fitted(name,minOf(this@BoxWithConstraints.maxWidth-30.dp,(name.length*9).dp),22.dp,14.sp,FontWeight.Medium,ink)
-        }
-    }
-}
-
-@Composable
-fun CounterTools(h: Habit, now: Instant, save: Save, statistics: ()->Unit, visible: Boolean) {
+fun HomeCards(h: Habit, now: Instant, save: Save, visible: Boolean) {
+    val look=LocalAppearance.current
     var open by rememberSaveable(h.id) { mutableStateOf<Tool?>(null) }
     val days=h.fullDays(now)
     val journal=h.journal
@@ -55,19 +37,22 @@ fun CounterTools(h: Habit, now: Instant, save: Save, statistics: ()->Unit, visib
         save { state -> state.editHabit(h.id) { it.copy(journal=f(it.journal)) } }
         open=null
     }
-    Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-        ToolButton(Mark.Target,loc("Цель","Goal","Hedef")) { open=Tool.Goal }
-        ToolButton(Mark.Wallet,loc("Экономия","Savings","Tasarruf")) { open=Tool.Saving }
-        ToolButton(Mark.Chart,loc("Статистика","Statistics","İstatistikler"),statistics)
-    }
-    if (target!=null) {
+    if (look.showGoal && target!=null) {
         Spacer(Modifier.height(6.dp))
         PersonalBar(h,days,target) { open=Tool.Goal }
     }
-    if (saving!=null) {
+    if (look.showSavings && saving!=null) {
         Spacer(Modifier.height(8.dp))
         val stats=remember(journal.runs,days) { h.streaks(now) }
         SavingCard(saving,stats) { open=Tool.Saving }
+    }
+    val addGoal=look.showGoal && target==null
+    val addSaving=look.showSavings && saving==null
+    if(addGoal || addSaving) {
+        Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(addGoal) SetupCard(Mark.Target,loc("Поставить цель","Set goal","Hedef belirle")) { open=Tool.Goal }
+            if(addSaving) SetupCard(Mark.Wallet,loc("Учёт экономии","Track savings","Tasarruf takibi")) { open=Tool.Saving }
+        }
     }
     when (open) {
         Tool.Goal -> GoalEditor(h,days,{open=null}) { next -> update { it.setTarget(next) } }
@@ -83,20 +68,34 @@ fun CounterTools(h: Habit, now: Instant, save: Save, statistics: ()->Unit, visib
 }
 
 @Composable
+private fun RowScope.SetupCard(icon:Mark,title:String,open:()->Unit) {
+    Panel(Modifier.weight(1f),onClick=open) {
+        Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+            Glyph(icon,20.dp,accent)
+            Spacer(Modifier.width(7.dp))
+            Text(title,fontSize=15.sp,lineHeight=19.sp,fontWeight=FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
 private fun PersonalBar(h:Habit,days:Long,target:Int,edit:()->Unit) {
     val reached=days>=target
     val fraction=(days.toFloat()/target).coerceIn(0f,1f)
     val progress by animateFloatAsState(fraction,tween(LocalAppearance.current.speed.duration(450)),label=loc("Личная цель","Personal goal","Kişisel hedef"))
     Panel(onClick=edit) {
-        Column(Modifier.fillMaxWidth().padding(15.dp,13.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp,10.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Glyph(if(reached) Mark.Medal else Mark.Target,26.dp,h.tint)
                 Spacer(Modifier.width(10.dp))
                 Text(if(reached) loc("Цель достигнута","Goal achieved","Hedefe ulaşıldı") else loc("Личная цель","Personal goal","Kişisel hedef"),Modifier.weight(1f),fontSize=18.sp,
                     fontWeight=FontWeight.Bold)
-                Text("${(days.coerceAtMost(target.toLong())*100)/target}%",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                Text("${progressPercent(days,target.toLong())}%",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                Spacer(Modifier.width(6.dp))
+                Glyph(Mark.Right,18.dp,secondary)
             }
-            Box(Modifier.padding(vertical=9.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(track)
+            Box(Modifier.padding(vertical=7.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(track)
                 .semantics { progressBarRangeInfo=ProgressBarRangeInfo(fraction,0f..1f) }) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(progress).clip(CircleShape).background(h.tint))
             }
@@ -109,7 +108,7 @@ private fun PersonalBar(h:Habit,days:Long,target:Int,edit:()->Unit) {
 @Composable
 private fun SavingCard(rate: Saving, stats: Streaks, edit:()->Unit) {
     Panel(onClick=edit) {
-        Row(Modifier.fillMaxWidth().padding(15.dp,12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(15.dp,9.dp),verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).background(Color(0xff00ad81).copy(.14f),CircleShape),contentAlignment=Alignment.Center) {
                 Glyph(Mark.Wallet,24.dp,if(ink.luminance()>.5f) Color(0xff53e5bc) else Color(0xff00765b))
             }
@@ -139,12 +138,12 @@ private fun Choices(labels:List<String>,selected:Int,action:(Int)->Unit) {
 }
 
 @Composable
-private fun GoalEditor(h:Habit,days:Long,cancel:()->Unit,apply:(Int?)->Unit) {
+fun GoalEditor(h:Habit,days:Long,cancel:()->Unit,apply:(Int?)->Unit) {
     val before=h.journal.target
     var raw by rememberSaveable(h.id) { mutableStateOf(before?.toString().orEmpty()) }
     val target=raw.toIntOrNull()?.takeIf { it in 1..MAX_GOAL }
     val options=listOf(30,100,365,1000)
-    AlertDialog(onDismissRequest=cancel, title={ Text(loc("Личная цель","Personal goal","Kişisel hedef")) },text={
+    AlertDialog(onDismissRequest=dialogDismiss(raw!=before?.toString().orEmpty(),cancel), title={ Text(loc("Личная цель","Personal goal","Kişisel hedef")) },text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text("${h.label} · ${daysText(days)}",color=secondary)
             Spacer(Modifier.height(12.dp))
@@ -159,7 +158,7 @@ private fun GoalEditor(h:Habit,days:Long,cancel:()->Unit,apply:(Int?)->Unit) {
             },fontSize=15.sp,color=secondary)
             if(before!=null) TextButton(onClick={apply(null)}) { Text(loc("Убрать цель","Remove goal","Hedefi kaldır")) }
         }
-    },confirmButton={TextButton(enabled=target!=null,onClick={apply(target)}) { Text(loc("Сохранить","Save","Kaydet")) }},
+    },confirmButton={TextButton(enabled=target!=null && target!=before,onClick={apply(target)}) { Text(loc("Сохранить","Save","Kaydet")) }},
         dismissButton={TextButton(onClick=cancel) { Text(loc("Отмена","Cancel","İptal")) }})
 }
 
@@ -169,7 +168,7 @@ private fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->
     var raw by rememberSaveable(h.id) { mutableStateOf(before?.input().orEmpty()) }
     var unit by rememberSaveable(h.id) { mutableStateOf(before?.unit ?: MoneyUnit.RUB) }
     val rate=parseRate(raw)?.let { Saving(it,unit) }
-    AlertDialog(onDismissRequest=cancel,title={Text(loc("Экономия","Savings","Tasarruf"))},text={
+    AlertDialog(onDismissRequest=dialogDismiss(raw!=before?.input().orEmpty() || unit!=(before?.unit ?: MoneyUnit.RUB),cancel),title={Text(loc("Экономия","Savings","Tasarruf"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(h.label,color=secondary)
             Spacer(Modifier.height(10.dp))
@@ -189,7 +188,7 @@ private fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->
                 modifier=Modifier.padding(top=10.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
             if(before!=null) TextButton(onClick={apply(null)}) { Text(loc("Отключить расчёт","Turn off savings","Hesaplamayı kapat")) }
         }
-    },confirmButton={TextButton(enabled=rate!=null,onClick={apply(rate)}) { Text(loc("Сохранить","Save","Kaydet")) }},
+    },confirmButton={TextButton(enabled=rate!=null && rate!=before,onClick={apply(rate)}) { Text(loc("Сохранить","Save","Kaydet")) }},
         dismissButton={TextButton(onClick=cancel) { Text(loc("Отмена","Cancel","İptal")) }})
 }
 

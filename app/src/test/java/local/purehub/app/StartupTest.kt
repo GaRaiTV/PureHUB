@@ -24,7 +24,7 @@ class StartupTest {
         val app = ApplicationProvider.getApplicationContext<HubApp>()
         val date = LocalDate.of(2030,1,1)
         val zone = ZoneId.systemDefault()
-        app.clock = Clock.fixed(date.atTime(12,0).atZone(zone).toInstant(), zone)
+        app.clock = Clock.fixed(date.atTime(12,37,26).atZone(zone).toInstant(), zone)
         runBlocking { app.store.updateData { Prefs() } }
         ActivityScenario.launch(MainActivity::class.java).use {
             ui.waitUntil(10000) { ui.onAllNodesWithText("Начать отсчёт").fetchSemanticsNodes().isNotEmpty() }
@@ -38,6 +38,8 @@ class StartupTest {
             ui.waitUntil(10000) { ui.onAllNodesWithText("Настройки").fetchSemanticsNodes().isNotEmpty() }
             val state = runBlocking { app.store.data.first() }
             Assert.assertEquals(2,state.active.size)
+            val expected = date.atTime(12,37).atZone(zone).toEpochSecond()
+            Assert.assertTrue(state.active.all { it.epoch == expected && it.zone == zone.id })
             Assert.assertTrue(state.active.all { h -> h.fullDays(app.clock.instant()) == 0L })
             ui.onNodeWithText("Настройки").performClick()
             // Scroll to the end, beyond the floating navigation overlay.
@@ -390,7 +392,7 @@ class StartupTest {
                 ui.onNodeWithContentDescription("Новый счётчик").performClick()
                 ui.onNodeWithText("Своя привычка").performScrollTo().performClick()
                 ui.onNode(hasSetTextAction()).performTextInput(name)
-                ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+                ui.onNodeWithText("Сохранить").performClick()
                 ui.waitUntil(10000) { stored().active.any { it.name==name } }
                 ui.waitUntil(10000) { ui.onAllNodesWithText("Недели").fetchSemanticsNodes().isNotEmpty() }
             }
@@ -482,25 +484,25 @@ class StartupTest {
             ui.onNodeWithContentDescription("Порядок · Без сладкого").performTouchInput {
                 swipe(center,center.copy(y=center.y-height*2.05f),durationMillis=720)
             }
-            ui.waitUntil(7000) { state().active.first().id=="sugar" }
-            Assert.assertEquals(listOf("sugar","alcohol","smoke"),state().active.map { it.id })
+            Assert.assertEquals("alcohol",state().active.first().id)
             ui.onNodeWithText("Без алкоголя").performClick()
-            ui.onNodeWithContentDescription("Фиолетовый").performClick()
-            ui.onNodeWithText("Толстое").performClick()
+            ui.onNodeWithContentDescription("Фиолетовый").performScrollTo().performClick()
+            ui.onNodeWithText("Толстое").performScrollTo().performClick()
             ui.onNodeWithContentDescription("Росток").performScrollTo().performClick()
             snap("style-editor")
-            ui.onNodeWithText("Сохранить").performClick()
-            ui.waitUntil(7000) { state().active[1].style==CounterStyle(RingTone.Violet,Weight.Bold,Symbol.Sprout) }
             ui.onNodeWithText("Быстро").performScrollTo().performClick()
-            ui.waitUntil(7000) { state().appearance.speed==Speed.Fast }
-            ui.onNodeWithText("Фразы дня").performClick()
-            ui.waitUntil(7000) { !state().appearance.motivation }
+            ui.onNodeWithText("Фразы дня").performScrollTo().performClick()
             ui.onNodeWithContentDescription("Прозрачность панели").performScrollTo().performTouchInput {
                 click(center.copy(x=width*.75f))
             }
-            ui.waitUntil(7000) { state().appearance.transparency>60 }
             snap("personalize")
-            ui.onNodeWithContentDescription("Назад").performClick()
+            Assert.assertEquals(Speed.Normal,state().appearance.speed)
+            ui.onNodeWithText("Сохранить").performClick()
+            ui.waitUntil(7000) { state().appearance.speed==Speed.Fast }
+            Assert.assertEquals(listOf("sugar","alcohol","smoke"),state().active.map { it.id })
+            Assert.assertEquals(CounterStyle(RingTone.Violet,Weight.Bold,Symbol.Sprout),state().active[1].style)
+            Assert.assertFalse(state().appearance.motivation)
+            Assert.assertTrue(state().appearance.transparency>60)
             ui.onNodeWithText("Главная").performClick()
             ui.onNodeWithText("650",useUnmergedTree=true).assertIsDisplayed()
             ui.onNodeWithContentDescription("Следующая фраза").assertDoesNotExist()
@@ -747,13 +749,13 @@ class StartupTest {
             }
             fun tap(text:String) { ui.onNodeWithText(text).performClick() }
             fun waitFor(text:String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-            waitFor("Цель")
-            tap("Экономия")
+            waitFor("Личная цель")
+            tap("Учёт экономии")
             ui.onNode(hasSetTextAction()).performTextInput("250")
             ui.onNodeWithText("За все серии · 309 дней").assertExists()
             tap("Сохранить")
             ui.waitUntil(7000) { habit().journal.saving==Saving(25000,MoneyUnit.RUB) }
-            tap("Цель")
+            tap("Личная цель")
             tap("30")
             tap("Сохранить")
             ui.waitUntil(7000) { habit().journal.target==30 }
@@ -788,7 +790,7 @@ class StartupTest {
             Assert.assertEquals(Streaks(9,300,309,1),habit().streaks(t))
             Assert.assertEquals(2,habit().journal.notes.size)
             tap("Главная")
-            tap("Цель")
+            tap("Личная цель")
             ui.onNode(hasSetTextAction()).performTextReplacement("5")
             tap("Сохранить")
             waitFor("Цель достигнута!")
@@ -796,7 +798,9 @@ class StartupTest {
             ui.waitUntil(7000) { habit().journal.seen }
             tap("Награды")
             ui.onNodeWithText("Цель достигнута!").assertDoesNotExist()
-            ui.onNodeWithText("Цель достигнута").assertExists()
+            ui.onNodeWithText("Цель достигнута").assertDoesNotExist()
+            ui.onNodeWithText("Предстоящие награды").assertExists()
+            ui.onNodeWithText("Сэкономлено за 309 дней").assertDoesNotExist()
             snap("personal-award")
         }
     }
@@ -818,18 +822,24 @@ class StartupTest {
                     ui.waitForIdle()
                     screen.onActivity { val v=it.window.decorView; render(name,v,v.width,v.height) }
                 }
-                ui.waitUntil(10000) { ui.onAllNodesWithText("Цель").fetchSemanticsNodes().isNotEmpty() }
+                ui.waitUntil(10000) { ui.onAllNodesWithText("Личная цель").fetchSemanticsNodes().isNotEmpty() }
                 ui.onNodeWithText("Личная цель").performScrollTo()
                 snap("journal-small")
                 ui.onNodeWithText("Календарь").performClick()
-                ui.onNodeWithText("Рекорд").assertIsDisplayed()
+                ui.onNodeWithText("Статистика").assertIsDisplayed()
                 snap("calendar-small")
                 ui.onNode(hasScrollAction()).performScrollToNode(hasText("Отметить срыв"))
                 ui.onNodeWithText("Отметить срыв").performScrollTo().performClick()
                 ui.onNodeWithText("Начать заново").assertIsDisplayed()
                 ui.onNodeWithText("Отмена").performClick()
                 ui.onNodeWithText("Главная").performClick()
-                ui.onNodeWithText("Экономия").performScrollTo().performClick()
+                // Scroll past the floating dock, just as a user would on a compact phone.
+                ui.onNodeWithText("Дни").performTouchInput { swipe(center,center.copy(y=center.y-780f),durationMillis=380) }
+                val savings=ui.onNodeWithText("Сэкономлено за 58 дней").performScrollTo()
+                snapshot(screen,"eleven-small-savings")
+                Assert.assertTrue(savings.fetchSemanticsNode().boundsInRoot.center.y <
+                    ui.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot.top)
+                savings.performClick()
                 ui.onNodeWithText("Отключить расчёт").performScrollTo().performClick()
                 ui.waitUntil(7000) { runBlocking { app.store.data.first().active.single().journal.saving==null } }
             }
@@ -873,25 +883,24 @@ class StartupTest {
             tap("Привычки")
             tap("Ходьба")
             tap("Напоминание")
-            ui.waitUntil(8000) { state().active.single().alerts.reminder }
             tap("Понедельник")
-            ui.waitUntil(8000) { 1 !in state().active.single().alerts.weekdays }
             snapshot(screen,"individual")
             back();back()
             tap("Поздравления")
             tap("Получать поздравления")
-            ui.waitUntil(8000) { state().awards }
             tap("Ходьба")
             tap("7 дней")
-            ui.waitUntil(8000) { 1 in state().active.single().alerts.disabled }
             snapshot(screen,"congratulations")
             back();back()
             tap("Ежедневная сводка")
             tap("Включить сводку")
-            ui.waitUntil(8000) { state().daily }
             tap("Ходьба")
-            ui.waitUntil(8000) { state().summary.isEmpty() }
-            back();back()
+            Assert.assertFalse(state().daily || state().awards || state().active.single().alerts.reminder)
+            tap("Сохранить")
+            ui.waitUntil(8000) { state().daily }
+            Assert.assertTrue(state().awards && state().summary.isEmpty())
+            val options=state().active.single().alerts
+            Assert.assertTrue(options.reminder && 1 !in options.weekdays && 1 in options.disabled)
             ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             ui.onNodeWithText("Ежедневная копия").performScrollTo().performClick()
             tap("Отмена")
@@ -928,14 +937,18 @@ class StartupTest {
             .restart(now.minusSeconds(58*DAY+3600),now,"")
         runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id).update(h) } }
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
-            awaitText("Награды")
-            ui.onNodeWithText("Награды").performClick()
-            ui.onNodeWithText("Статистика").performScrollTo().performClick()
+            awaitText("Календарь")
+            ui.onNodeWithText("Календарь").performClick()
+            ui.onNodeWithText("Статистика").performClick()
             awaitText("Успешные дни")
             snapshot(screen,"stats")
             ui.onAllNodesWithText("Экономия")[0].performClick()
             snapshot(screen,"savings-graph")
-            ui.onNodeWithText("Поделиться достижением").performScrollTo().performClick()
+            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            val share=ui.onNodeWithText("Поделиться достижением").performScrollTo()
+            Assert.assertTrue(share.fetchSemanticsNode().boundsInRoot.bottom <
+                ui.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot.top)
+            share.performClick()
             awaitText("Карточка достижения")
             snapshot(screen,"sharing")
             ui.onNodeWithText("9:16").performClick()
@@ -1032,9 +1045,11 @@ class StartupTest {
             ui.waitUntil(7500) { state().selected=="smoke" }
             ui.onNodeWithText("Дни").assertIsSelected()
             snapshot(screen,"glass-goal")
+            ui.onNodeWithText("Статистика").assertDoesNotExist()
+            ui.onNodeWithText("Календарь").performClick()
             ui.onNodeWithText("Статистика").performClick()
             awaitText("Успешные дни")
-            ui.onNodeWithContentDescription("Назад").performClick()
+            ui.onNodeWithText("Главная").performClick()
             ui.onNodeWithText("Дни").performTouchInput {
                 swipe(center,center.copy(y=center.y-520f),durationMillis=380)
             }
@@ -1065,21 +1080,19 @@ class StartupTest {
             ui.onNodeWithText("Настройки").performClick()
             ui.onNodeWithText("Персонализация").performScrollTo().performClick()
             ui.onNodeWithText("Жидкое стекло").performScrollTo().performClick()
-            ui.waitUntil(7000) { look().glass }
             ui.onNodeWithContentDescription("Фиолетовый").performScrollTo().performClick()
-            ui.waitUntil(7000) { look().tint==RingTone.Violet }
             ui.onNodeWithContentDescription("Размытие под панелью").performScrollTo().performTouchInput { click(center.copy(x=width*.25f)) }
-            ui.waitUntil(7000) { look().frost in 15..35 }
             ui.onNodeWithContentDescription("Блики").performScrollTo().performTouchInput { click(center.copy(x=width*.77f)) }
-            ui.waitUntil(7000) { look().shine>70 }
             ui.onNodeWithText("Упростить эффекты").performScrollTo()
             snapshot(screen,"glass-editor")
             ui.onNodeWithText("Упростить эффекты").performClick()
-            ui.waitUntil(7000) { look().reducedEffects }
             ui.onNodeWithContentDescription("Блики").assertDoesNotExist()
             ui.onNodeWithText("Упростить эффекты").performScrollTo().performClick()
-            ui.waitUntil(7000) { !look().reducedEffects }
-            ui.onNodeWithContentDescription("Назад").performClick()
+            Assert.assertFalse(look().glass)
+            ui.onNodeWithText("Сохранить").performClick()
+            ui.waitUntil(7000) { look().glass }
+            Assert.assertEquals(RingTone.Violet,look().tint)
+            Assert.assertTrue(look().frost in 15..35 && look().shine>70 && !look().reducedEffects)
             ui.onNodeWithText("Главная").performClick()
             snapshot(screen,"glass-dark")
             ui.onNodeWithText("Награды").performClick()
@@ -1165,12 +1178,141 @@ class StartupTest {
             ui.waitUntil(7000) { selectedId()=="smoke" }
             ui.onNodeWithText("58",useUnmergedTree=true).assertIsDisplayed()
             animate(ui.onNodeWithText("Календарь"),"dock")
-            awaitText("Рекорд")
+            awaitText("Статистика")
             ui.onNodeWithText("Без сигарет").assertIsDisplayed()
             ui.onNodeWithText("Главная").performClick()
             ui.onNodeWithText("58",useUnmergedTree=true).performTouchInput { swipeRight() }
             ui.waitUntil(7000) { selectedId()=="alcohol" }
             ui.onNodeWithText("650",useUnmergedTree=true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun elevenNewCounterStyleGoalAndGuard() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-27T12:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking { app.store.updateData { demo(now) } }
+        fun data()=runBlocking { app.store.data.first() }
+        fun tap(text:String) { ui.onNodeWithText(text).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            val dock=ui.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot
+            ui.onNodeWithContentDescription("Новый счётчик").performClick()
+            tap("Своя привычка")
+            ui.onNodeWithText("Сохранить").assertIsNotEnabled()
+            ui.onNode(hasSetTextAction()).performTextInput("Чтение")
+            tap("Значок и кольцо")
+            ui.onNodeWithContentDescription("Книга").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Мята").performScrollTo().performClick()
+            ui.onNodeWithText("Тонкое").performScrollTo().performClick()
+            snapshot(screen,"eleven-style")
+            Assert.assertEquals(dock,ui.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot)
+            tap("Награды")
+            tap("Продолжить правку")
+            ui.onNodeWithText("Личная цель").performScrollTo().performClick()
+            tap("100")
+            ui.onAllNodesWithText("Сохранить").onLast().performClick()
+            Assert.assertEquals(3,data().active.size)
+            screen.recreate()
+            awaitText("Чтение")
+            ui.onNodeWithContentDescription("Книга").assertIsSelected()
+            tap("Сохранить")
+            ui.waitUntil(10000) { data().active.size==4 }
+            val added=data().active.last()
+            Assert.assertEquals("Чтение",added.label)
+            Assert.assertEquals(100,added.journal.target)
+            Assert.assertEquals(CounterStyle(RingTone.Mint,Weight.Thin,Symbol.Book),added.style)
+            awaitText("Дни")
+            ui.onNodeWithText(added.dateLabel).performClick()
+            ui.onNodeWithText("Сохранить").assertIsNotEnabled()
+            ui.onNode(hasSetTextAction()).performTextReplacement("Другое")
+            ui.onNodeWithContentDescription("Назад").performClick()
+            tap("Не сохранять")
+            awaitText("Дни")
+            Assert.assertEquals("Чтение",data().active.last().name)
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun elevenAppearancePreviewAndCancel() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-27T12:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking { app.store.updateData { glassDemo(now).copy(selected="smoke") } }
+        fun data()=runBlocking { app.store.data.first() }
+        fun tap(text:String) { ui.onNodeWithText(text).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            snapshot(screen,"eleven-home")
+            tap("Настройки")
+            tap("Персонализация")
+            ui.onNodeWithText("Сохранить").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Молочный").performScrollTo().performClick()
+            ui.onNodeWithText("Личная цель").performScrollTo().performClick()
+            snapshot(screen,"eleven-milk")
+            tap("Отмена")
+            Assert.assertNull(data().appearance.neutral)
+            Assert.assertTrue(data().appearance.showGoal)
+            tap("Персонализация")
+            ui.onNodeWithContentDescription("Графитовый").performScrollTo().performClick()
+            ui.onNodeWithText("Экономия").performScrollTo().performClick()
+            tap("Сохранить")
+            ui.waitUntil(7000) { data().appearance.neutral==Neutral.Graphite }
+            tap("Главная")
+            ui.onNodeWithText("Личная цель").assertExists()
+            ui.onNodeWithText("Сэкономлено за",substring=true).assertDoesNotExist()
+            Assert.assertNotNull(data().active[1].journal.saving)
+            ui.onNodeWithText("Мне трудно").performScrollTo().performClick()
+            tap("Подышать · 5 минут")
+            ui.onNodeWithText("Мне стало легче").assertExists()
+            tap("Мне стало легче")
+            Assert.assertTrue(data().active[1].journal.runs.isEmpty())
+            tap("Награды")
+            ui.onNodeWithText("Предстоящие награды").assertExists()
+            ui.onNodeWithText("Личная цель").assertDoesNotExist()
+            ui.onNodeWithText("Статистика").assertDoesNotExist()
+            snapshot(screen,"eleven-awards")
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun elevenKeepMoodWithoutNoteAndRememberScroll() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-27T12:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking { app.store.updateData { glassDemo(now).copy(selected="smoke",theme=ThemeMode.Dark,
+            appearance=Appearance(glass=true,neutral=Neutral.Black)) } }
+        fun habit()=runBlocking { app.store.data.first().active[1] }
+        fun tap(text:String) { ui.onNodeWithText(text).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            tap("Календарь")
+            ui.onNodeWithContentDescription("26 декабря 2026, Успешный день").performClick()
+            ui.onNodeWithText("Сохранить").assertIsNotEnabled()
+            ui.onNodeWithContentDescription("Хорошо").performClick()
+            snapshot(screen,"eleven-day")
+            tap("Сохранить")
+            ui.waitUntil(7000) { habit().journal.moods["2026-12-26"]==Mood.Good }
+            ui.onNodeWithContentDescription("26 декабря 2026, Успешный день, Хорошо").performClick()
+            ui.onNodeWithContentDescription("Хорошо").assertIsSelected()
+            ui.onNode(hasSetTextAction()).performTextInput("Прогулка")
+            tap("Таймер")
+            tap("Не сохранять")
+            Assert.assertTrue(habit().journal.notes.isEmpty())
+            tap("Календарь")
+            snapshot(screen,"eleven-calendar")
+            tap("Статистика")
+            ui.onNodeWithText("100%").assertExists()
+            snapshot(screen,"eleven-stats")
+            ui.onNodeWithText("Поделиться достижением").performScrollTo()
+            val pos=ui.onNodeWithText("Поделиться достижением").fetchSemanticsNode().boundsInRoot.top
+            tap("Главная")
+            tap("Календарь")
+            Assert.assertEquals(pos,ui.onNodeWithText("Поделиться достижением").fetchSemanticsNode().boundsInRoot.top,2f)
         }
     }
 }

@@ -159,7 +159,7 @@ fun CounterManager(p:Prefs,save:Save,editor:(String,Boolean)->Unit,back:()->Unit
                 if (i > 0) Rule()
                 Option(habit.mark, habit.label, checked = habit.active,
                     enabled = habit.active || p.active.size < MAX_COUNTERS,
-                    action = { editor(habit.id, false) }, toggle = { enabled ->
+                    action = { editor(habit.id, habit.epoch == null) }, toggle = { enabled ->
                         if (habit.epoch == null && enabled) editor(habit.id, true)
                         else save { old ->
                             old.update(old.habits.first { it.id == habit.id }.copy(enabled = enabled))
@@ -181,14 +181,19 @@ fun CounterManager(p:Prefs,save:Save,editor:(String,Boolean)->Unit,back:()->Unit
 private enum class EventPage { Summary, Awards, Habits, Timer }
 
 @Composable
-fun NotificationCenter(p:Prefs,save:Save,back:()->Unit) {
+fun NotificationCenter(stored:Prefs,commit:Save,back:()->Unit) {
+    val initial=remember { AlertDraft(stored) }
+    var changes by draft(initial)
+    val p=changes.applyTo(stored)
+    val dirty=changes!=initial
+    fun save(edit:Edit) { changes=AlertDraft(edit(changes.applyTo(stored))) }
     val context=LocalContext.current
     val style=pickerStyle()
     var page by rememberSaveable { mutableStateOf<EventPage?>(null) }
     var id by rememberSaveable { mutableStateOf<String?>(null) }
     val habit=p.active.find { it.id==id }
     val leave:()->Unit={ if(id!=null) id=null else if(page!=null) page=null else back() }
-    BackHandler(onBack=leave)
+    val up=guardedBack(dirty && page==null,leave,tabDirty=dirty)
     var allowed by remember { mutableStateOf(context.notificationsAllowed()) }
     var request by rememberSaveable { mutableStateOf("") }
     var denied by rememberSaveable { mutableStateOf(false) }
@@ -215,7 +220,9 @@ fun NotificationCenter(p:Prefs,save:Save,back:()->Unit) {
     fun edit(h:Habit,f:(AlertOptions)->AlertOptions) {
         save { state -> state.editHabit(h.id) { it.copy(alerts=f(it.alerts)) } }
     }
-    TopBar(back=leave)
+    TopBar(back=up)
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
     key(page,id) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=18.dp)) {
             Heading(when(page) {
@@ -333,6 +340,13 @@ fun NotificationCenter(p:Prefs,save:Save,back:()->Unit) {
                 TextButton(onClick={context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}) { Text(loc("Настройки уведомлений Android","Android notification settings","Android bildirim ayarları")) }
             }
+        }
+    }
+    }
+        if(page!=null || dirty) EditActions(dirty,back) {
+            val saved=changes
+            commit { saved.applyTo(it) }
+            back()
         }
     }
 }

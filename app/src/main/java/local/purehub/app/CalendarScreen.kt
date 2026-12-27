@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter
 private val stamp get()=DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale)
 private val monthFmt get()=DateTimeFormatter.ofPattern("LLLL yyyy",appLocale)
 private val successColor @Composable get()=if(ink.luminance()>.5f) Color(0xff56df9b) else Color(0xff087a44)
+private val moodColor @Composable get()=if(ink.luminance()>.5f) Color(0xffd4aaff) else Color(0xff8540cd)
 private val resetColor @Composable get()=if(ink.luminance()>.5f) Color(0xffff8c85) else Color(0xffbc3838)
 private val DayKind.title get()=when(this) {
     DayKind.Success -> loc("Успешный день","Successful day","Başarılı gün")
@@ -34,7 +35,7 @@ private val DayKind.title get()=when(this) {
 
 @Composable
 fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Clock, save:Save,
-                   stats:()->Unit, editDay:(LocalDate)->Unit, reset:()->Unit) {
+                   share:()->Unit, editDay:(LocalDate)->Unit, reset:()->Unit) {
     val now=liveTime(clock,true)
     val today=h.at(now.epochSecond).toLocalDate()
     val data=remember(h,today) { MonthLog(h,today) }
@@ -48,13 +49,20 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
     val context=LocalContext.current
     val style=pickerStyle()
     val listState=rememberLazyListState()
-    LazyColumn(Modifier.fillMaxSize(),state=listState,verticalArrangement=Arrangement.spacedBy(10.dp),
-        contentPadding=PaddingValues(top=4.dp,bottom=DockSpace)) {
-        item {
-            Heading(loc("Календарь","Calendar","Takvim"))
-            HabitChooser(choices,h,select)
+    val statsScroll=rememberScrollState()
+    var showStats by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        HabitChooser(choices,h,select)
+        Segments(listOf(false,true),showStats,{
+            if(it) loc("Статистика","Statistics","İstatistikler") else loc("Календарь","Calendar","Takvim")
+        }) { showStats=it }
+        Spacer(Modifier.height(9.dp))
+        if(showStats) {
+            Statistics(h,now,statsScroll,data,share)
+            return@Column
         }
-        item { StreakCard(streaks) }
+        LazyColumn(Modifier.fillMaxSize(),state=listState,verticalArrangement=Arrangement.spacedBy(10.dp),
+        contentPadding=PaddingValues(top=4.dp,bottom=DockSpace)) {
         item {
             Panel {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -74,20 +82,27 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
                     IconButton(enabled=month<end,onClick={selectedMonth=month.plusMonths(1).toString()},
                         modifier=Modifier.semantics { contentDescription=loc("Следующий месяц","Next month","Sonraki ay") }) { Glyph(Mark.Right,20.dp) }
                 }
-                CalendarGrid(month,data,h.journal.notes,editDay)
-                Row(Modifier.fillMaxWidth().padding(vertical=10.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
-                    Key(loc("Успех","Success","Başarı"),successColor)
-                    Key(loc("Срыв","Reset","Sıfırlama"),resetColor)
-                    Key(loc("Заметка","Note","Not"),accent)
+                CalendarGrid(month,data,h.journal,editDay)
+                val keys=listOf(loc("Успех","Success","Başarı") to successColor,
+                    loc("Срыв","Reset","Sıfırlama") to resetColor,loc("Заметка","Note","Not") to accent)+
+                    if(h.journal.moods.isEmpty()) emptyList() else listOf(loc("Настроение","Mood","Ruh hali") to moodColor)
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
+                    val compact=maxWidth/LocalDensity.current.fontScale < (keys.size*85).dp
+                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        keys.chunked(if(compact) 2 else keys.size).forEach { group ->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                                group.forEach { (name,color) -> Key(name,color) }
+                            }
+                        }
+                    }
                 }
             }
         }
         item {
-            Text(loc("Нажми на день, чтобы добавить заметку.","Tap a day to add a note.","Not eklemek için güne dokun."),fontSize=14.sp,color=secondary,
+            Text(loc("Нажми на дату, чтобы отметить настроение или оставить заметку.","Tap a date to log your mood or add a note.","Ruh halini veya notunu eklemek için güne dokun."),fontSize=14.sp,color=secondary,
                 modifier=Modifier.padding(horizontal=7.dp))
         }
         item { PeriodSummary(data,month) }
-        item { Panel { Option(Mark.Chart,loc("Статистика","Statistics","İstatistikler"),action=stats) } }
         item { ResetButton(reset) }
         item {
             Text(loc("История серий","Streak history","Seri geçmişi"),fontWeight=FontWeight.Bold,fontSize=21.sp,
@@ -118,6 +133,7 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
             }
         }
     }
+    }
     if(undo && runs.isNotEmpty()) AlertDialog(onDismissRequest={undo=false},
         title={Text(loc("Отменить последний срыв?","Undo last reset?","Son sıfırlama geri alınsın mı?"))},
         text={Text(loc("Запись о срыве, причина и комментарий будут удалены. Отсчёт продолжится с ${h.at(runs.last().begin).format(stamp)}. Заметки сохранятся.","The reset, reason and comment will be removed. Your streak will resume from ${h.at(runs.last().begin).format(stamp)}. Notes will be kept.","Sıfırlama, nedeni ve yorum silinecek. Seri ${h.at(runs.last().begin).format(stamp)} tarihinden devam edecek. Notlar korunacak."))},
@@ -129,7 +145,7 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
 }
 
 @Composable
-private fun StreakCard(s:Streaks) {
+fun StreakCard(s:Streaks) {
     val wide=LocalDensity.current.fontScale<=1.2f
     Panel {
         val fields=listOf(loc("Серия","Streak","Seri") to s.current,loc("Рекорд","Best","Rekor") to s.best,loc("Всего дней","Total days","Toplam gün") to s.total,loc("Срывов","Resets","Sıfırlama") to s.restarts.toLong())
@@ -153,12 +169,12 @@ private fun Key(label:String,color:Color) {
     Row(verticalAlignment=Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(color,CircleShape))
         Spacer(Modifier.width(5.dp))
-        Text(label,fontSize=12.sp,color=secondary)
+        Text(label,fontSize=12.sp,lineHeight=15.sp,color=secondary)
     }
 }
 
 @Composable
-private fun CalendarGrid(month:YearMonth,data:MonthLog,notes:Map<String,String>,open:(LocalDate)->Unit) {
+private fun CalendarGrid(month:YearMonth,data:MonthLog,journal:Journal,open:(LocalDate)->Unit) {
     val offset=month.atDay(1).dayOfWeek.value-1
     val length=month.lengthOfMonth()
     Column(Modifier.fillMaxWidth().padding(horizontal=7.dp)) {
@@ -174,7 +190,8 @@ private fun CalendarGrid(month:YearMonth,data:MonthLog,notes:Map<String,String>,
                     if(n !in 1..length) Spacer(Modifier.weight(1f)) else {
                         val day=month.atDay(n)
                         val kind=data.kind(day)
-                        val hasNote=day.toString() in notes
+                        val hasNote=day.toString() in journal.notes
+                        val mood=journal.moods[day.toString()]
                         val valid=day>=data.first && day<=data.today
                         val color=when(kind) {
                             DayKind.Success -> successColor
@@ -184,14 +201,17 @@ private fun CalendarGrid(month:YearMonth,data:MonthLog,notes:Map<String,String>,
                         }
                         val bg=if(kind==DayKind.Success || kind==DayKind.Restart) color.copy(.12f) else Color.Transparent
                         Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable(valid,role=Role.Button) { open(day) }
-                            .semantics { contentDescription=day.readable()+", "+kind.title+if(hasNote) loc(", заметка",", note",", not") else "" },
+                            .semantics { contentDescription=day.readable()+", "+kind.title+(if(hasNote) loc(", заметка",", note",", not") else "")+(mood?.let { ", "+it.label } ?: "") },
                             contentAlignment=Alignment.Center) {
                             BoxWithConstraints(Modifier.padding(2.dp).size(39.dp).clip(CircleShape).background(bg)
                                 .then(if(day==data.today) Modifier.border(1.6.dp,accent,CircleShape) else Modifier),
                                 contentAlignment=Alignment.Center) {
                                 Fitted(n.toString(),maxWidth-4.dp,25.dp,16.sp,FontWeight.SemiBold,color)
-                                if(hasNote) Box(Modifier.align(Alignment.BottomCenter).padding(bottom=3.dp)
-                                    .size(5.dp).background(accent,CircleShape))
+                                Row(Modifier.align(Alignment.BottomCenter).padding(bottom=3.dp),
+                                    horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                                    if(hasNote) Box(Modifier.size(5.dp).background(accent,CircleShape))
+                                    if(mood!=null) Box(Modifier.size(5.dp).background(moodColor,CircleShape))
+                                }
                             }
                         }
                     }
@@ -223,19 +243,22 @@ private fun PeriodSummary(data:MonthLog,month:YearMonth) {
 @Composable
 fun NotePage(h:Habit,day:LocalDate,clock:Clock,save:Save,cancel:()->Unit) {
     val kind = MonthLog(h,h.at(clock.instant().epochSecond).toLocalDate()).kind(day)
-    DayEditor(h,day,kind,cancel) { text ->
-        save { p -> p.editHabit(h.id) { it.copy(journal=it.journal.withNote(day,text)) } }
+    DayEditor(h,day,kind,cancel) { text,mood ->
+        save { p -> p.editHabit(h.id) { it.copy(journal=it.journal.withNote(day,text).withMood(day,mood)) } }
         cancel()
     }
 }
 
 @Composable
-private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(String)->Unit) {
+private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(String,Mood?)->Unit) {
     val old=h.journal.notes[day.toString()]
     var note by rememberSaveable(day) { mutableStateOf(old.orEmpty()) }
-    BackHandler(onBack=cancel)
+    val original=h.journal.moods[day.toString()]
+    var mood by rememberSaveable(day) { mutableStateOf(original) }
+    val changed=note.trim()!=old.orEmpty() || mood!=original
+    val back=guardedBack(changed,cancel)
     Column(Modifier.fillMaxSize()) {
-        TopBar(back=cancel)
+        TopBar(back=back)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             Heading(day.readable())
             Text(h.label,color=secondary,fontSize=17.sp)
@@ -249,14 +272,24 @@ private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(S
                     if(run.comment.isNotBlank()) Text(run.comment,color=secondary)
                 }
             }
-            Spacer(Modifier.height(9.dp))
+            Section(loc("Настроение","Mood","Ruh hali")+(mood?.let { " · "+it.label } ?: ""))
+            Row(Modifier.fillMaxWidth().padding(bottom=12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+                Mood.entries.forEach { item ->
+                    val picked=mood==item
+                    Box(Modifier.weight(1f).heightIn(min=48.dp).clip(CircleShape)
+                        .background(if(picked) moodColor.copy(.18f) else Color.Transparent)
+                        .clickable(role=Role.Checkbox) { mood=if(picked) null else item }
+                        .semantics { contentDescription=item.label; selected=picked },contentAlignment=Alignment.Center) {
+                        Text(item.face,fontSize=24.sp)
+                    }
+                }
+            }
             OutlinedTextField(note,{ if(it.length<=NOTE_LIMIT) note=it },modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=10,
                 label={ Text(loc("Заметка к дню","Note for this day","Günün notu")) })
             Text("${note.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
             if(old!=null) TextButton(onClick={note=""}) { Text(loc("Очистить текст","Clear text","Metni temizle")) }
         }
-        Primary(if(old!=null && note.isBlank()) loc("Удалить заметку","Delete note","Notu sil") else loc("Сохранить","Save","Kaydet"),
-            enabled=old!=null || note.isNotBlank()) { save(note) }
+        EditActions(changed,cancel) { save(note,mood) }
     }
 }
 
@@ -298,9 +331,9 @@ fun RestartEditor(h:Habit,clock:Clock,cancel:()->Unit,confirm:(Instant,String,St
         event.epochSecond<=requireNotNull(h.epoch) -> loc("Выбери время после начала текущей серии.","Choose a time after the start of this streak.","Bu serinin başlangıcından sonraki bir zamanı seç.")
         else -> null
     }
-    BackHandler(onBack=cancel)
+    val back=guardedBack(reason.isNotBlank() || comment.isNotBlank() || custom,cancel)
     Column(Modifier.fillMaxSize()) {
-        TopBar(back=cancel)
+        TopBar(back=back)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             Heading(loc("Начать новую серию?","Start a new streak?","Yeni seri başlatılsın mı?"))
             Text(h.label,fontSize=17.sp,fontWeight=FontWeight.Bold)
@@ -324,7 +357,6 @@ fun RestartEditor(h:Habit,clock:Clock,cancel:()->Unit,confirm:(Instant,String,St
                 label={Text(loc("Комментарий (необязательно)","Comment (optional)","Yorum (isteğe bağlı)"))})
             Text("${comment.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
         }
-        Primary(loc("Начать заново","Start again","Yeniden başla"),enabled=error==null) { confirm(event,reason,comment) }
-        TextButton(onClick=cancel,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text(loc("Отмена","Cancel","İptal")) }
+        EditActions(error==null,cancel,loc("Начать заново","Start again","Yeniden başla")) { confirm(event,reason,comment) }
     }
 }

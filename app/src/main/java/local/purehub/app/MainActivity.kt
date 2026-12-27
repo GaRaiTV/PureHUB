@@ -21,7 +21,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class Extra { Counters, Gallery, About, Support, Statistics, Share, Restart, Note }
+enum class Extra { Counters, Gallery, About, Support, Share, Restart, Note }
 
 class MainActivity : ComponentActivity() {
     val guard=AppGuard(this)
@@ -61,7 +61,8 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
                 if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
             }
-            PureHUBTheme(dark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, prefs?.appearance ?: Appearance()) {
+            var preview by remember { mutableStateOf<Appearance?>(null) }
+            PureHUBTheme(dark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, preview ?: prefs?.appearance ?: Appearance()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().backdrop()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
                             }
                         } else if (current == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                         else saved.SaveableStateProvider("content") { key(launch) {
-                            Routes(current, widgetId)
+                            Routes(current, widgetId) { preview=it }
                         }
                         }
                     }
@@ -101,7 +102,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Routes(prefs: Prefs, widgetId: Int) {
+    private fun Routes(prefs: Prefs, widgetId: Int, preview:(Appearance?)->Unit) {
+        val exit=remember { ExitGuard() }
+        val homeScroll=rememberScrollState()
+        val timerScroll=rememberScrollState()
         var extra by rememberSaveable { mutableStateOf<Extra?>(null) }
         var statsId by rememberSaveable { mutableStateOf("") }
         val details=prefs.active.find { it.id==statsId }
@@ -138,9 +142,17 @@ class MainActivity : ComponentActivity() {
                 else -> tab = Tab.Home
             }
         }
-        val main = prefs.ready && editor==null && !bell && extra==null && !inbox && widgetId==0 && !personalize && !manage
-        val safe = if(main) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-        Column(Modifier.widthIn(max=520.dp).fillMaxSize().then(safe).padding(horizontal=17.dp)) {
+        val showDock=prefs.ready && widgetId==0
+        val nested=editor!=null || bell || extra!=null || inbox || personalize
+        fun navigate(next:Tab) {
+            editor=null
+            extra=null
+            bell=false
+            inbox=false
+            personalize=false
+            tab=next
+        }
+        val screen:@Composable ColumnScope.()->Unit = {
             when {
                 !prefs.ready || editor != null -> Editor(prefs, editor, enable, app.clock, { editor = null },
                     remove={ id -> app.commit({ it.removeCounter(id) }) { editor=null } }) { changes ->
@@ -150,7 +162,8 @@ class MainActivity : ComponentActivity() {
                             if (adding || (!old.ready && habit.custom)) state.add(habit)
                             else {
                                 val current = state.habits.first { it.id == habit.id }
-                                state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name))
+                                state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name,
+                                    style=habit.style,journal=current.journal.setTarget(habit.journal.target)))
                             }
                         }.copy(ready = true)
                     }) {
@@ -161,9 +174,10 @@ class MainActivity : ComponentActivity() {
                 bell -> NotificationCenter(prefs,save) { bell=false }
                 extra==Extra.About -> { TopBar(back={extra=null}); About() }
                 extra==Extra.Support -> SupportScreen { extra=null }
-                extra==Extra.Counters -> CounterManager(prefs,save,openEditor) { extra=null }
+                extra==Extra.Counters -> screens.SaveableStateProvider("manager") {
+                    CounterManager(prefs,save,openEditor) { extra=null }
+                }
                 extra==Extra.Gallery -> WidgetGallery(prefs) { extra=null }
-                extra==Extra.Statistics && details!=null -> Statistics(details,app.clock,{extra=null}) { extra=Extra.Share }
                 extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { extra=null }
                 extra==Extra.Note && details!=null -> NotePage(details,LocalDate.ofEpochDay(day),app.clock,save) { extra=null }
                 extra==Extra.Restart && details!=null -> RestartEditor(details,app.clock,{extra=null}) { instant,reason,comment ->
@@ -183,18 +197,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                personalize -> Personalize(prefs,app.clock,save) { personalize=false }
+                personalize -> Personalize(prefs,app.clock,save,preview) { personalize=false }
                 manage -> Column {
                     TopBar(back = { manage = false })
                     Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor,open={extra=it}) { bell = true } }
                     Primary(loc("К виджету","Back to widget","Widget’a dön"), prefs.active.isNotEmpty()) { manage = false }
                 }
                 else -> Column(Modifier.fillMaxSize()) {
-                    TopBar(onBell = { inbox = true },unread=prefs.unread,
+                    TopBar(onBell = { exit.leave { inbox = true } },unread=prefs.unread,
                         add=if (tab==Tab.Home && prefs.canAdd) ({ extra=Extra.Counters }) else null)
-                    NavigationSurface(tab, { tab = it }) {
+                    Box(Modifier.weight(1f)) {
                         when {
-                            tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
+                            tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save,timerScroll) { tab=Tab.Home }
                             tab == Tab.Settings -> screens.SaveableStateProvider("settings") {
                                 Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
                             }
@@ -208,19 +222,30 @@ class MainActivity : ComponentActivity() {
                                 val h=visiblePrefs.active.firstOrNull { it.id==visiblePrefs.selected } ?: visiblePrefs.active.first()
                                 screens.SaveableStateProvider("calendar-"+h.id) {
                                     CalendarScreen(h,visiblePrefs.active,select,app.clock,save,
-                                        stats={ more(Extra.Statistics,h.id) },
+                                        share={ more(Extra.Share,h.id) },
                                         editDay={ day=it.toEpochDay();more(Extra.Note,h.id) },
                                         reset={ more(Extra.Restart,h.id) })
                                 }
                             }
-                            tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save,more)
-                            else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) },more) { id ->
-                                select(id); tab = Tab.Awards
+                            tab == Tab.Awards -> screens.SaveableStateProvider("awards-"+visiblePrefs.selected) {
+                                Awards(visiblePrefs, app.clock, select, more)
                             }
+                            else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) },more,homeScroll)
                         }
                     }
                 }
             }
+        }
+        GuardHost(exit) {
+            Box(Modifier.widthIn(max=520.dp).fillMaxSize().padding(horizontal=17.dp)) {
+                if (showDock) {
+                    NavigationSurface(tab, { next -> exit.leave { navigate(next) } }, nested) {
+                        Column(Modifier.fillMaxSize().padding(bottom=if(nested) DockSpace else 0.dp), content=screen)
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),content=screen)
+                }
+            }
+        }
     }
-}
 }

@@ -75,6 +75,10 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
         }
     }
     val look=WidgetLook(frost,photo,blur,format,text,number,transparency,corners)
+    val cancel:()->Unit=androidx.activity.compose.LocalActivity.current.let { host -> { host?.finish(); Unit } }
+    val initialSelection=prefs.widgets[widgetId]?.filter { it in active }?.take(limit)
+    val changed=look!=base.copy(format=format) || selected!=(initialSelection ?: active.take(limit))
+    guardedBack(changed,cancel)
     val background by produceState<android.graphics.Bitmap?>(null,look.copy(number=100),wide) {
         value=withContext(Dispatchers.Default) { WidgetGlass.render(look,wide) }
     }
@@ -165,6 +169,6 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                  else loc("Виджет сохраняет уменьшенный фрагмент фото на этом устройстве.","The widget stores a small crop of the photo on this device.","Widget fotoğrafın küçültülmüş bir bölümünü bu cihazda saklar."),
                  color=secondary,fontSize=14.sp,lineHeight=19.sp,modifier=Modifier.padding(8.dp))
         }
-        Primary(loc("Сохранить","Save","Kaydet"),(timer || selected.size in 1..limit) && !busy) { busy=true; save(selected.toList(),look) }
+        EditActions((timer || selected.size in 1..limit) && !busy && (changed || widgetId !in prefs.looks),cancel) { busy=true; save(selected.toList(),look) }
     }
 }
