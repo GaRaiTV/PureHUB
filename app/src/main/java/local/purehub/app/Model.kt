@@ -38,7 +38,8 @@ data class Habit(
     val credited: Map<String, Int> = emptyMap(),
     val name: String = "",
     val scale: Scale = Scale.Days,
-    val style: CounterStyle = CounterStyle()
+    val style: CounterStyle = CounterStyle(),
+    val journal: Journal = Journal()
 ) {
     val kind get() = Kind.entries.firstOrNull { it.id == id }
     val custom get() = kind == null
@@ -83,6 +84,7 @@ data class Prefs(
     val canAdd get() = active.size < MAX_COUNTERS && habits.count { it.custom } < MAX_COUNTERS
     fun update(h: Habit): Prefs {
         val old = habits.find { it.id == h.id } ?: return this
+        if (h.epoch!=null && !h.canStartAt(h.epoch)) return this
         if (!old.active && h.active && active.size >= MAX_COUNTERS) return this
         return copy(habits = habits.map { if (it.id == h.id) h else it })
     }
@@ -172,6 +174,19 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
                 messages += Delivery(habit.id, "Новая награда! " + habit.target(goal))
             }
             state = state.update(habit.copy(credited = habit.credited + (key to count)))
+        }
+        habit.journal.target?.let { target ->
+            val at=habit.start.toInstant().plusSeconds(target*DAY)
+            if (!habit.journal.notified && at<=now) {
+                if (allowed && before.ready && before.awards && state.awards && old?.epoch==habit.epoch &&
+                    old?.journal?.target==target && now.epochSecond-at.epochSecond<DAY) {
+                    // Android replaces notifications with the same counter ID. Keep one
+                    // matching history entry when a goal and milestone coincide.
+                    messages.removeAll { it.id==habit.id }
+                    messages+=Delivery(habit.id,"Личная цель достигнута! ${habit.label} · ${daysText(target.toLong())}")
+                }
+                state=state.editHabit(habit.id) { it.copy(journal=it.journal.copy(notified=true)) }
+            } else if (at>now && state.awards && allowed) wake+=at
         }
         if (state.awards && allowed) wake += progress.next.at
         if (state.widgets.keys.any { id -> state.rows(id).any { it.id == habit.id } }) {

@@ -18,7 +18,7 @@ import java.time.*
 private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: Long?,
                                val zone: String, val inSummary: Boolean,
                                val name: String = "", val scale: Scale = Scale.Days,
-                               val style: CounterStyle = CounterStyle())
+                               val style: CounterStyle = CounterStyle(), val journal: Journal = Journal())
 @Serializable
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
@@ -26,28 +26,28 @@ private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val countdown: Countdown? = null, val appearance: Appearance = Appearance())
 
 object Backup {
-    private const val FORMAT = "PureHUB/3"
+    private const val FORMAT = "PureHUB/4"
+    const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
-        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style) }
+        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal) }
         return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance))
-            .encodeToByteArray()
+            .encodeToByteArray().also { require(it.size<=MAX_BYTES) }
     }
 
     fun decode(input: InputStream, now: Instant): Prefs {
-        val bytes = ByteArray(32769)
-        var size = 0
-        while (size < bytes.size) {
-            val n = input.read(bytes,size,bytes.size-size)
-            if (n < 0) break
-            require(n > 0)
-            size += n
+        val out=java.io.ByteArrayOutputStream()
+        val block=ByteArray(8192)
+        while(true) {
+            val n=input.read(block)
+            if(n<0) break
+            require(n>0 && out.size()+n<=MAX_BYTES)
+            out.write(block,0,n)
         }
-        require(size in 1..32768)
-        val file = Json.decodeFromString<CopyFile>(bytes.decodeToString(0,size,true))
+        val file=Json.decodeFromString<CopyFile>(out.toByteArray().decodeToString(throwOnInvalidSequence=true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1","PureHUB/2",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3",FORMAT) && file.minute in 0..1439 && file.selected in keys)
         require(file.appearance.transparency in 0..100)
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
@@ -59,12 +59,14 @@ object Backup {
         }
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
-            ZoneId.of(row.zone)
+            val zone=ZoneId.of(row.zone)
+            require(file.format==FORMAT || row.journal==Journal())
+            row.journal.validate(row.epoch,now.atZone(zone).toLocalDate())
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
             if (row.id !in ids) {
                 require(row.id.matches(Regex("custom-[a-f0-9-]{36}")) && validName(row.name) && row.epoch!=null)
             }
-            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style)
+            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style,journal=row.journal)
         }
         require(habits.distinctBy { it.label.lowercase() }.size==habits.size)
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
@@ -117,7 +119,7 @@ fun BackupControls(first: Boolean = false) {
         })
     }
     if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text("Сохранить копию?") },
-        text={ Text("Файл JSON содержит счётчики, таймер, даты и настройки без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.") },
+        text={ Text("Файл JSON содержит счётчики, таймер, цели, расходы, заметки и причины срывов без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.") },
         confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text("Выбрать папку") } },
         dismissButton={ TextButton(onClick={ warning=false }) { Text("Отмена") } })
     pending?.let { copy ->
@@ -126,7 +128,7 @@ fun BackupControls(first: Boolean = false) {
         }
         val summary = counters + (copy.countdown?.let { "\nТаймер · ${it.title}" } ?: "")
         AlertDialog(onDismissRequest={ pending=null }, title={ Text("Восстановить копию?") },
-            text={ Text("$summary\n\nФайл заменит все счётчики, таймер и настройки. Проверьте разрешение на уведомления после переноса.") },
+            text={ Text("$summary\n\nФайл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.") },
             confirmButton={ TextButton(onClick={
                 pending=null
                 work("Не удалось завершить восстановление. Проверьте счётчики.") {

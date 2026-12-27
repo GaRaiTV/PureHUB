@@ -82,9 +82,12 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
                 val date = LocalDate.ofEpochDay(day)
                 val local = date.atTime(minute / 60, minute % 60)
                 val candidate = ZonedDateTime.ofLocal(local, zone, old?.offset)
-                val invalid = candidate.toLocalDateTime() != local
+                val stamp=if (old!=null && old.toLocalDateTime().withSecond(0)==local)
+                    old.toEpochSecond() else candidate.toEpochSecond()
+                val overlaps=!h.canStartAt(stamp)
+                val invalid = candidate.toLocalDateTime() != local || overlaps
                 if (!invalid) values.add(h.copy(enabled = first || enable || adding || h.enabled, name = name.trim(),
-                    epoch = candidate.toEpochSecond(), zone = zoneName))
+                    epoch = stamp, zone = zoneName))
                 Section(if (custom) "Начало отсчёта" else h.label)
                 Panel {
                     Option(Mark.Calendar, "Дата", date.readable(), action = {
@@ -102,6 +105,7 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
                     })
                 }
                 val message = when {
+                    overlaps -> "Дата раньше последнего срыва. Исправить его можно в календаре."
                     invalid -> "В этом часовом поясе такого времени нет. Выбери другое."
                     candidate.toEpochSecond() > checked && tried -> "Старт в будущем. Выбери прошедшую дату и время."
                     else -> null
@@ -122,7 +126,7 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
             Text("Удалить счётчик",color=MaterialTheme.colorScheme.error)
         }
         if (askRemove) AlertDialog(onDismissRequest={ askRemove=false },title={Text("Удалить счётчик?")},
-            text={ Text("Дата старта и прогресс «${items.single().label}» будут удалены. Чтобы оставить данные, выключи счётчик в настройках.") },
+            text={ Text("Дата старта, все серии, заметки и прогресс «${items.single().label}» будут удалены. Чтобы оставить данные, выключи счётчик в настройках.") },
             confirmButton={ TextButton(onClick={ askRemove=false; remove(requireNotNull(id)) }) { Text("Удалить") } },
             dismissButton={ TextButton(onClick={ askRemove=false }) { Text("Отмена") } })
         if (!first) TextButton(onClick = cancel, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Отмена") }

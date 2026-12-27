@@ -21,10 +21,10 @@ class BackupTest {
     }
     @Test fun rejectBadInput() {
         val text = Backup.encode(prefs).decodeToString()
-        for (s in listOf("", "{}",text.dropLast(1),text.replace("PureHUB/3","PureHUB/99"),
+        for (s in listOf("", "{}",text.dropLast(1),text.replace("PureHUB/4","PureHUB/99"),
             text.replace("Asia/Kolkata","Bogus/City"),text.replace("smoke","sugar"),
             text.replace("1200","1440"),text.replace(prefs.habits[0].epoch.toString(),(now.epochSecond+10).toString()),
-            text+" ".repeat(32769))) {
+            text+" ".repeat(Backup.MAX_BYTES))) {
             assertTrue(runCatching { read(s) }.isFailure)
         }
     }

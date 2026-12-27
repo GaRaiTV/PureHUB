@@ -713,4 +713,113 @@ class StartupTest {
             }
         } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
     }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun newFeatureJournalAndGoals() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-26T15:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val restart=t.minusSeconds(9*DAY+5*3600)
+        val h=Habit("smoke",true,restart.epochSecond-300*DAY,
+            journal=Journal(target=100,seen=true,notified=true).withNote(LocalDate.of(2026,9,10),"Долгая прогулка"))
+            .restart(restart,t,"Пропустил вечернюю прогулку")
+        runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id).update(h) } }
+        fun habit()=runBlocking { app.store.data.first().active.single() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            fun snap(name:String) {
+                ui.waitForIdle()
+                screen.onActivity {
+                    val v=it.window.decorView
+                    render(name,v,v.width,v.height)
+                }
+            }
+            fun tap(text:String) { ui.onNodeWithText(text).performClick() }
+            fun waitFor(text:String) = ui.waitUntil(10000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            waitFor("Цель")
+            tap("Экономия")
+            ui.onNode(hasSetTextAction()).performTextInput("250")
+            ui.onNodeWithText("За все серии · 309 дней").assertExists()
+            tap("Сохранить")
+            ui.waitUntil(7000) { habit().journal.saving==Saving(25000,MoneyUnit.RUB) }
+            tap("Цель")
+            tap("30")
+            tap("Сохранить")
+            ui.waitUntil(7000) { habit().journal.target==30 }
+            waitFor("Сэкономлено за 309 дней")
+            snap("journal-home")
+            tap("Календарь")
+            snap("calendar-start")
+            ui.onNodeWithContentDescription("Предыдущий месяц").performClick()
+            ui.onNodeWithContentDescription("Следующий месяц").performClick()
+            ui.onNodeWithContentDescription("25 сентября 2026, Успешный день").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("Помогла прогулка после работы")
+            snap("journal-note")
+            tap("Сохранить")
+            ui.waitUntil(7000) { habit().journal.notes.size==2 }
+            ui.onNodeWithContentDescription("25 сентября 2026, Успешный день, заметка").assertExists()
+            snap("calendar")
+            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            ui.onNodeWithText("Отменить последний срыв").performScrollTo()
+            snap("journal-history")
+            ui.onNodeWithText("Отметить срыв").performScrollTo().performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("Тест")
+            snap("journal-restart")
+            tap("Начать заново")
+            ui.waitUntil(7000) { habit().journal.runs.last().reason=="Тест" }
+            Assert.assertEquals(Streaks(0,300,309,2),habit().streaks(t))
+            ui.onNode(hasScrollAction()).performScrollToNode(hasText("Отменить последний срыв"))
+            tap("Отменить последний срыв")
+            tap("Восстановить серию")
+            ui.waitUntil(7000) { habit().journal.runs.size==1 }
+            Assert.assertEquals(Streaks(9,300,309,1),habit().streaks(t))
+            Assert.assertEquals(2,habit().journal.notes.size)
+            ui.onNodeWithContentDescription("Назад").performClick()
+            tap("Цель")
+            ui.onNode(hasSetTextAction()).performTextReplacement("5")
+            tap("Сохранить")
+            waitFor("Цель достигнута!")
+            tap("Продолжить")
+            ui.waitUntil(7000) { habit().journal.seen }
+            tap("Награды")
+            ui.onNodeWithText("Цель достигнута!").assertDoesNotExist()
+            ui.onNodeWithText("Цель достигнута").assertExists()
+            snap("personal-award")
+        }
+    }
+
+    @Test
+    @Config(qualifiers="ru-rRU-w320dp-h640dp-xxhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun newFeatureSmallDarkScreen() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val t=Instant.parse("2026-09-26T15:30:00Z")
+        app.clock=Clock.fixed(t,ZoneOffset.UTC)
+        val h=Habit("sugar",true,t.epochSecond-58*DAY,style=CounterStyle(RingTone.Mint),
+            journal=Journal(Saving(25000,MoneyUnit.TRY),100))
+        runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id,theme=ThemeMode.Amoled).update(h) } }
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                fun snap(name:String) {
+                    ui.waitForIdle()
+                    screen.onActivity { val v=it.window.decorView; render(name,v,v.width,v.height) }
+                }
+                ui.waitUntil(10000) { ui.onAllNodesWithText("Цель").fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText("Личная цель").performScrollTo()
+                snap("journal-small")
+                ui.onNodeWithText("Календарь").performScrollTo().performClick()
+                ui.onNodeWithText("Рекорд").assertIsDisplayed()
+                snap("calendar-small")
+                ui.onNode(hasScrollAction()).performScrollToNode(hasText("Отметить срыв"))
+                ui.onNodeWithText("Отметить срыв").performScrollTo().performClick()
+                ui.onNodeWithText("Начать заново").assertIsDisplayed()
+                ui.onNodeWithText("Отмена").performClick()
+                ui.onNodeWithContentDescription("Назад").performClick()
+                ui.onNodeWithText("Экономия").performScrollTo().performClick()
+                ui.onNodeWithText("Отключить расчёт").performScrollTo().performClick()
+                ui.waitUntil(7000) { runBlocking { app.store.data.first().active.single().journal.saving==null } }
+            }
+        } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
+    }
 }

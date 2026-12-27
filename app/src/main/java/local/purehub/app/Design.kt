@@ -23,6 +23,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 enum class Mark(val svg: String) {
+    Target("M22 12 A10 10 0 1 1 12 2 A10 10 0 0 1 22 12 M17 12 A5 5 0 1 1 12 7 A5 5 0 0 1 17 12 M12 11.6 V12.4"),
+    Wallet("M4 6 H19 Q22 6 22 9 V18 Q22 21 19 21 H5 Q2 21 2 18 V6 Q2 4 5 4 L17 2 V6 M22 11 H17 A2.5 2.5 0 0 0 17 16 H22"),
+    Note("M12 3 H5 Q3 3 3 5 V19 Q3 21 5 21 H19 Q21 21 21 19 V12 M9 15 L10 11 L19 2 L22 5 L13 14 Z"),
     Palette("M12 2A10 10 0 1 0 12 22 Q16 22 14 18 Q13 15 16 15 H18 Q23 15 22 10 Q20 2 12 2 Z M6 12 H6.4 M8 7 H8.4 M13 6 H13.4 M17 9 H17.4"),
     Grip("M4 7H20 M4 12H20 M4 17H20"),
     Heart("M12 21 L3.5 12 A5.6 5.6 0 1 1 12 5 A5.6 5.6 0 1 1 20.5 12 Z"),

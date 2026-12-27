@@ -1,0 +1,327 @@
+package local.purehub.app
+
+import android.app.DatePickerDialog
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+
+private val stamp=DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",ru)
+private val monthFmt=DateTimeFormatter.ofPattern("LLLL yyyy",ru)
+private val successColor @Composable get()=if(ink.luminance()>.5f) Color(0xff56df9b) else Color(0xff087a44)
+private val resetColor @Composable get()=if(ink.luminance()>.5f) Color(0xffff8c85) else Color(0xffbc3838)
+private val DayKind.title get()=when(this) {
+    DayKind.Success -> "Успешный день"
+    DayKind.Restart -> "Срыв"
+    DayKind.Pending -> "Сегодня"
+    DayKind.Blank -> "Вне серии"
+}
+
+@Composable
+fun CalendarScreen(h:Habit, clock:Clock, save:Save, back:()->Unit) {
+    val now=liveTime(clock,true)
+    val today=h.at(now.epochSecond).toLocalDate()
+    val data=remember(h,today) { MonthLog(h,today) }
+    var selectedMonth by rememberSaveable(h.id) { mutableStateOf(YearMonth.from(today).toString()) }
+    val start=YearMonth.from(data.first)
+    val end=YearMonth.from(today)
+    val month=YearMonth.parse(selectedMonth).coerceIn(start,end)
+    var selected by rememberSaveable(h.id) { mutableStateOf<String?>(null) }
+    var restart by rememberSaveable(h.id) { mutableStateOf(false) }
+    var undo by rememberSaveable(h.id) { mutableStateOf(false) }
+    val runs=h.journal.runs
+    val stats=remember(h,h.fullDays(now)) { h.streaks(now) }
+    val context=LocalContext.current
+    val style=pickerStyle()
+    val listState=rememberLazyListState()
+    selected?.let { key ->
+        val date=LocalDate.parse(key)
+        DayEditor(h,date,data.kind(date),{selected=null}) { text ->
+            save { p -> p.editHabit(h.id) { it.copy(journal=it.journal.withNote(date,text)) } }
+            selected=null
+        }
+        return
+    }
+    if(restart) {
+        RestartEditor(h,clock,{ restart=false }) { instant,reason ->
+            save { p -> p.editHabit(h.id) {
+                if(it.epoch!=h.epoch) it else it.restart(instant,clock.instant(),reason)
+            } }
+            selectedMonth=YearMonth.from(h.at(instant.epochSecond)).toString()
+            restart=false
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
+        IconButton(onClick=back,modifier=Modifier.semantics { contentDescription="Назад" }) { Glyph(Mark.Back) }
+        Column(Modifier.weight(1f)) {
+            Text("Календарь",fontSize=26.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold)
+            Text(h.label,color=secondary,fontSize=15.sp)
+        }
+        Glyph(h.mark,28.dp,h.tint)
+        Spacer(Modifier.width(10.dp))
+    }
+    LazyColumn(Modifier.fillMaxSize(),state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),
+        contentPadding=PaddingValues(top=4.dp,bottom=20.dp)) {
+        item { StreakCard(stats) }
+        item {
+            Panel {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(enabled=month>start,onClick={selectedMonth=month.minusMonths(1).toString()},
+                        modifier=Modifier.semantics { contentDescription="Предыдущий месяц" }) {
+                        Box(Modifier.rotate(180f)) { Glyph(Mark.Right,20.dp) }
+                    }
+                    Row(Modifier.weight(1f).clip(CircleShape).clickable {
+                        DatePickerDialog(context,style,{ _,y,m,_ ->
+                            selectedMonth=YearMonth.of(y,m+1).coerceIn(start,end).toString()
+                        },month.year,month.monthValue-1,1).show()
+                    }.padding(vertical=10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+                        Text(month.format(monthFmt).replaceFirstChar { it.uppercase(ru) },
+                            fontSize=18.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+                        Glyph(Mark.Down,17.dp)
+                    }
+                    IconButton(enabled=month<end,onClick={selectedMonth=month.plusMonths(1).toString()},
+                        modifier=Modifier.semantics { contentDescription="Следующий месяц" }) { Glyph(Mark.Right,20.dp) }
+                }
+                CalendarGrid(month,data,h.journal.notes) { selected=it.toString() }
+                Row(Modifier.fillMaxWidth().padding(vertical=10.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    Key("Успех",successColor)
+                    Key("Срыв",resetColor)
+                    Key("Заметка",accent)
+                }
+            }
+        }
+        item {
+            Text("Нажми на день, чтобы добавить заметку.",fontSize=14.sp,color=secondary,
+                modifier=Modifier.padding(horizontal=7.dp))
+        }
+        item { PeriodSummary(data,month) }
+        item {
+            OutlinedButton(onClick={restart=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                Glyph(Mark.Refresh,19.dp)
+                Spacer(Modifier.width(9.dp))
+                Text("Отметить срыв",fontSize=16.sp)
+            }
+        }
+        item {
+            Text("История серий",fontWeight=FontWeight.Bold,fontSize=21.sp,
+                modifier=Modifier.padding(start=5.dp,top=4.dp))
+            Text("Серии считаются по полным суткам. В календаре отмечены прошедшие даты по времени ${h.zone}.",
+                color=secondary,fontSize=14.sp,lineHeight=19.sp,modifier=Modifier.padding(6.dp))
+        }
+        item {
+            Panel {
+                Column(Modifier.padding(15.dp)) {
+                    Text("Текущая серия · ${daysText(stats.current)}",fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+                    Text("С "+h.start.format(stamp),fontSize=14.sp,color=secondary)
+                }
+            }
+        }
+        items(runs.asReversed(),key={it.end}) { run ->
+            Panel {
+                Column(Modifier.padding(15.dp)) {
+                    Text("Срыв · "+h.at(run.end).format(stamp),fontSize=15.sp,color=resetColor)
+                    Text(daysText(run.days),fontWeight=FontWeight.Bold,fontSize=22.sp)
+                    Text("С "+h.at(run.begin).format(stamp),fontSize=14.sp,color=secondary)
+                    if(run.target!=null && run.days>=run.target)
+                        Text("Цель выполнена · ${daysText(run.target.toLong())}",color=successColor)
+                    if(run.reason.isNotBlank()) Text(run.reason,Modifier.padding(top=6.dp))
+                    if(run==runs.last()) TextButton(onClick={undo=true}) { Text("Отменить последний срыв") }
+                }
+            }
+        }
+    }
+    if(undo && runs.isNotEmpty()) AlertDialog(onDismissRequest={undo=false},
+        title={Text("Отменить последний срыв?")},
+        text={Text("Запись о срыве и её причина будут удалены. Отсчёт продолжится с ${h.at(runs.last().begin).format(stamp)}. Заметки сохранятся.")},
+        confirmButton={TextButton(onClick={
+            save { p -> p.editHabit(h.id) { if(it.journal.runs.lastOrNull()==runs.last()) it.undoLastRestart() else it } }
+            undo=false
+        }) { Text("Восстановить серию") }},
+        dismissButton={TextButton(onClick={undo=false}) { Text("Оставить") }})
+}
+
+@Composable
+private fun StreakCard(s:Streaks) {
+    val wide=LocalDensity.current.fontScale<=1.2f
+    Panel {
+        val fields=listOf("Серия" to s.current,"Рекорд" to s.best,"Всего дней" to s.total,"Срывов" to s.restarts.toLong())
+        fields.chunked(if(wide) 4 else 2).forEach { group ->
+            Row(Modifier.fillMaxWidth().padding(vertical=13.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                group.forEach { (name,n) ->
+                    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                        BoxWithConstraints(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                            Fitted(n.toString(),maxWidth-4.dp,38.dp,25.sp,FontWeight.Bold,if(name=="Рекорд") accent else ink)
+                        }
+                        Text(name,fontSize=13.sp,lineHeight=16.sp,color=secondary,textAlign=TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Key(label:String,color:Color) {
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(color,CircleShape))
+        Spacer(Modifier.width(5.dp))
+        Text(label,fontSize=12.sp,color=secondary)
+    }
+}
+
+@Composable
+private fun CalendarGrid(month:YearMonth,data:MonthLog,notes:Map<String,String>,open:(LocalDate)->Unit) {
+    val offset=month.atDay(1).dayOfWeek.value-1
+    val length=month.lengthOfMonth()
+    Column(Modifier.fillMaxWidth().padding(horizontal=7.dp)) {
+        Row {
+            listOf("Пн","Вт","Ср","Чт","Пт","Сб","Вс").forEach {
+                Text(it,Modifier.weight(1f).padding(vertical=6.dp),color=secondary,textAlign=TextAlign.Center,fontSize=13.sp)
+            }
+        }
+        repeat((length+offset+6)/7) { week ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(7) { d ->
+                    val n=week*7+d-offset+1
+                    if(n !in 1..length) Spacer(Modifier.weight(1f)) else {
+                        val day=month.atDay(n)
+                        val kind=data.kind(day)
+                        val hasNote=day.toString() in notes
+                        val valid=day>=data.first && day<=data.today
+                        val color=when(kind) {
+                            DayKind.Success -> successColor
+                            DayKind.Restart -> resetColor
+                            DayKind.Pending -> accent
+                            else -> if(valid) ink else secondary.copy(.5f)
+                        }
+                        val bg=if(kind==DayKind.Success || kind==DayKind.Restart) color.copy(.12f) else Color.Transparent
+                        Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable(valid,role=Role.Button) { open(day) }
+                            .semantics { contentDescription=day.readable()+", "+kind.title+if(hasNote) ", заметка" else "" },
+                            contentAlignment=Alignment.Center) {
+                            BoxWithConstraints(Modifier.padding(2.dp).size(39.dp).clip(CircleShape).background(bg)
+                                .then(if(day==data.today) Modifier.border(1.6.dp,accent,CircleShape) else Modifier),
+                                contentAlignment=Alignment.Center) {
+                                Fitted(n.toString(),maxWidth-4.dp,25.dp,16.sp,FontWeight.SemiBold,color)
+                                if(hasNote) Box(Modifier.align(Alignment.BottomCenter).padding(bottom=3.dp)
+                                    .size(5.dp).background(accent,CircleShape))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodSummary(data:MonthLog,month:YearMonth) {
+    val year=Year.of(month.year)
+    val m=remember(month,data) { data.count(month.atDay(1),month.lengthOfMonth()) }
+    val y=remember(year,data) { data.count(year.atDay(1),year.length()) }
+    Panel {
+        Row(Modifier.fillMaxWidth().padding(13.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            listOf("За месяц" to m,"За ${year.value} год" to y).forEach { (title,numbers) ->
+                Column(Modifier.weight(1f)) {
+                    Text(title,fontSize=16.sp,fontWeight=FontWeight.Bold)
+                    Text("${numbers.successes} "+plural(numbers.successes.toLong(),"успешный день","успешных дня","успешных дней"),
+                        fontSize=14.sp,lineHeight=20.sp,color=successColor)
+                    Text("${numbers.restarts} "+plural(numbers.restarts.toLong(),"срыв","срыва","срывов"),fontSize=14.sp,color=secondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(String)->Unit) {
+    val old=h.journal.notes[day.toString()]
+    var note by rememberSaveable(day) { mutableStateOf(old.orEmpty()) }
+    BackHandler(onBack=cancel)
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back=cancel)
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+            Heading(day.readable())
+            Text(h.label,color=secondary,fontSize=17.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(kind.title,fontWeight=FontWeight.Bold,
+                color=when(kind) { DayKind.Success->successColor; DayKind.Restart->resetColor; else->secondary })
+            if(kind==DayKind.Restart) {
+                h.journal.runs.filter { h.at(it.end).toLocalDate()==day }.forEach { run ->
+                    Text(h.at(run.end).format(DateTimeFormatter.ofPattern("HH:mm"))+
+                        " · ${daysText(run.days)}"+if (run.reason.isEmpty()) "" else " · "+run.reason)
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            OutlinedTextField(note,{ if(it.length<=NOTE_LIMIT) note=it },modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=10,
+                label={ Text("Заметка к дню") })
+            Text("${note.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
+            if(old!=null) TextButton(onClick={note=""}) { Text("Очистить текст") }
+        }
+        Primary(if(old!=null && note.isBlank()) "Удалить заметку" else "Сохранить",
+            enabled=old!=null || note.isNotBlank()) { save(note) }
+    }
+}
+
+@Composable
+private fun RestartEditor(h:Habit,clock:Clock,cancel:()->Unit,confirm:(Instant,String)->Unit) {
+    val context=LocalContext.current
+    val style=pickerStyle()
+    val now=liveTime(clock,true)
+    val today=h.at(now.epochSecond)
+    var day by rememberSaveable { mutableLongStateOf(today.toLocalDate().toEpochDay()) }
+    var minute by rememberSaveable { mutableIntStateOf(today.toLocalTime().toSecondOfDay()/60) }
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var reason by rememberSaveable { mutableStateOf("") }
+    val date=LocalDate.ofEpochDay(day)
+    val local=date.atTime(minute/60,minute%60)
+    val chosen=ZonedDateTime.ofLocal(local,today.zone,today.offset)
+    val event=if(custom) chosen.toInstant() else now
+    val error=when {
+        custom && local!=chosen.toLocalDateTime() -> "Выбери другое время. В этот момент переводили часы."
+        event>now -> "Время срыва в будущем."
+        event.epochSecond<=requireNotNull(h.epoch) -> "Выбери время после начала текущей серии."
+        else -> null
+    }
+    BackHandler(onBack=cancel)
+    Column(Modifier.fillMaxSize()) {
+        TopBar(back=cancel)
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+            Heading("Начать новую серию?")
+            Text(h.label,fontSize=17.sp,fontWeight=FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            if(error==null) Text("Сохраним ${daysText(h.fullDays(event))} в истории. С выбранного момента начнётся новая серия.",
+                fontSize=15.sp,lineHeight=20.sp)
+            if(!custom) TextButton(onClick={ custom=true }) { Text("Сейчас · Изменить дату и время") }
+            else {
+                TextButton(onClick={
+                    DatePickerDialog(context,style,{_,y,m,d->day=LocalDate.of(y,m+1,d).toEpochDay()},
+                        date.year,date.monthValue-1,date.dayOfMonth).show()
+                }) { Text(date.readable()) }
+                TextButton(onClick={timeDialog(context,style,minute) { minute=it }}) { Text(minute.clockText()+" · "+h.zone) }
+                TextButton(onClick={custom=false}) { Text("Указать текущее время") }
+            }
+            if(error!=null) Text(error,color=MaterialTheme.colorScheme.error)
+            OutlinedTextField(reason,{if(it.length<=REASON_LIMIT) reason=it},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=4,
+                label={Text("Причина, если хочешь")})
+            Text("${reason.length} / $REASON_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
+        }
+        Primary("Начать заново",enabled=error==null) { confirm(event,reason) }
+        TextButton(onClick=cancel,modifier=Modifier.align(Alignment.CenterHorizontally)) { Text("Отмена") }
+    }
+}

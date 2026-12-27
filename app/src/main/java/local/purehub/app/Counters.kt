@@ -53,7 +53,7 @@ fun liveTime(clock: Clock, visible: Boolean): Instant {
 }
 
 @Composable
-fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, awards: (String) -> Unit) {
+fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit: (String) -> Unit, calendar: (String)->Unit, awards: (String) -> Unit) {
     val pages = prefs.active
     val tap = pulse()
     val scope = rememberCoroutineScope()
@@ -111,9 +111,10 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                     Spacer(Modifier.width(12.dp))
                     Text(habit.dateLabel, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
                 }
-                Spacer(Modifier.height(3.dp))
-                Panel(onClick = { awards(habit.id) }) {
-                    GoalLine(habit, progress, true)
+                CounterTools(habit,now,save,{ calendar(habit.id) },page==pager.settledPage && !pager.isScrollInProgress)
+                if (habit.journal.target==null) {
+                    Spacer(Modifier.height(6.dp))
+                    Panel(onClick = { awards(habit.id) }) { GoalLine(habit,progress,true) }
                 }
                 if (prefs.appearance.motivation) {
                     Spacer(Modifier.height(12.dp))
@@ -255,7 +256,7 @@ private fun GoalLine(habit: Habit, progress: Progress, arrow: Boolean) {
 }
 
 @Composable
-fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
+fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, calendar:(String)->Unit) {
     val now = liveTime(clock, true)
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
     val progress = habit.progress(now)
@@ -278,7 +279,9 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
+        CounterTools(habit,now,save,{ calendar(habit.id) },true)
+        Spacer(Modifier.height(10.dp))
         Panel {
             GoalLine(habit, progress, false)
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

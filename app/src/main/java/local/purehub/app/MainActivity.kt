@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
         var inbox by rememberSaveable { mutableStateOf(false) }
         var editor by rememberSaveable { mutableStateOf<String?>(null) }
         var enable by rememberSaveable { mutableStateOf(false) }
+        var calendar by rememberSaveable { mutableStateOf<String?>(null) }
+        val calendarHabit=prefs.active.find { it.id==calendar }
         var personalize by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
         val widgetDraft = rememberSaveableStateHolder()
@@ -107,8 +109,9 @@ class MainActivity : ComponentActivity() {
                 if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
             }
         }
-        BackHandler(editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
+        BackHandler(calendar != null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
             when {
+                calendar != null -> calendar = null
                 editor != null -> editor = null
                 bell -> bell = false
                 inbox -> inbox = false
@@ -133,6 +136,9 @@ class MainActivity : ComponentActivity() {
                     editor = null
                     if (adding && !manage) tab=Tab.Home
                 }
+            }
+            calendarHabit!=null -> key(calendarHabit.id) {
+                CalendarScreen(calendarHabit,app.clock,save) { calendar=null }
             }
             bell -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 TopBar(back = { bell = false })
@@ -171,8 +177,8 @@ class MainActivity : ComponentActivity() {
                             Heading("Выберите счётчик")
                             Primary("В настройки") { tab = Tab.Settings }
                         }
-                        tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select)
-                        else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) }) { id ->
+                        tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save) { calendar=it }
+                        else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) }, { calendar=it }) { id ->
                             select(id); tab = Tab.Awards
                         }
                     }
