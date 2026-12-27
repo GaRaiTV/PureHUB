@@ -22,42 +22,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
 import androidx.compose.ui.text.font.FontWeight
 
-@Composable
-fun WidgetSettings(prefs: Prefs) {
-    val context = LocalContext.current
-    var open by remember { mutableStateOf(false) }
-    Option(Mark.Widget,"Виджеты", action={ open=true })
-    if (!open) return
-    val widgets = remember {
-        val manager=AppWidgetManager.getInstance(context)
-        widgetTypes.flatMap { (type,format) ->
-            manager.getAppWidgetIds(ComponentName(context,type)).map {
-                it to format
-            }
-        }
-    }
-    AlertDialog(onDismissRequest={ open=false },title={ Text("Виджеты") },text={
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (widgets.isEmpty()) {
-                Text("Зажми пустое место на рабочем столе и выбери «Виджеты» → PureHUB. После добавления виджет появится здесь.")
-                Spacer(Modifier.height(12.dp))
-                listOf("1×1 · Только число", "2×1 · Название и дни", "2×2 · До трёх строк", "2×2 · Кольцо прогресса",
-                    "4×1 · Одна строка", "4×2 · До трёх строк с датами", "4×3 · До пяти строк", "4×2 · Обратный таймер").forEach {
-                    Text(it,Modifier.padding(vertical=4.dp),fontSize=15.sp)
-                }
-            }
-            widgets.forEachIndexed { i,(id,format) ->
-                if (i>0) Rule()
-                val names=if (format==WidgetFormat.Timer) prefs.countdown?.title.orEmpty() else prefs.rows(id).joinToString(", ") { it.settingName }
-                TextButton(onClick={
-                    open=false
-                    context.startActivity(Intent(context,MainActivity::class.java)
-                        .setAction(CONFIGURE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id))
-                }) { Text("№${i+1} · ${format.label}   $names",Modifier.fillMaxWidth()) }
-            }
-        }
-    },confirmButton={ TextButton(onClick={open=false}) { Text("Закрыть") } })
-}
 
 @Composable
 fun WidgetSetup(prefs: Prefs, widgetId: Int, configureHabits: () -> Unit, save: (List<String>, WidgetLook) -> Unit) {
@@ -118,11 +82,11 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
     val scroll=rememberScrollState()
     Column(Modifier.fillMaxSize().then(if(compact) Modifier.verticalScroll(scroll) else Modifier)) {
         TopBar()
-        Text("Виджет ${format.label}",fontWeight=FontWeight.Bold,fontSize=25.sp,lineHeight=29.sp,
+        Text(loc("Виджет ${format.label}","Widget ${format.label}","Widget ${format.label}"),fontWeight=FontWeight.Bold,fontSize=25.sp,lineHeight=29.sp,
             modifier=Modifier.padding(start=5.dp,bottom=10.dp))
         if (!timer && prefs.active.isEmpty()) {
-            Text("Чтобы добавить виджет, включи хотя бы один счётчик.")
-            Primary("Выбрать счётчик", action=configureHabits)
+            Text(loc("Чтобы добавить виджет, включи хотя бы один счётчик.","Enable at least one counter to add a widget.","Widget eklemek için en az bir sayaç aç."))
+            Primary(loc("Выбрать счётчик","Choose counter","Sayaç seç"), action=configureHabits)
             return@Column
         }
         Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff283f6a),
@@ -145,16 +109,16 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                     container.addView(view.apply(container.context,container))
                 })
             } else Box(size,contentAlignment=Alignment.Center) {
-                if (!timer && selected.isEmpty()) Text("Выбери счётчик",color=Color.Black)
+                if (!timer && selected.isEmpty()) Text(loc("Выбери счётчик","Choose a counter","Sayaç seç"),color=Color.Black)
             }
         }
         Column(if(compact) Modifier else Modifier.weight(1f).verticalScroll(scroll)) {
             if (timer) {
-                Text(if (prefs.countdown==null) "После сохранения нажми на виджет, чтобы создать таймер."
-                    else "Android обновляет виджет периодически. Нажми на него для точного отсчёта.",
+                Text(if (prefs.countdown==null) loc("После сохранения нажми на виджет, чтобы создать таймер.","After saving, tap the widget to create a timer.","Kaydettikten sonra zamanlayıcı oluşturmak için widget’a dokun.")
+                    else loc("Android обновляет виджет периодически. Нажми на него для точного отсчёта.","Android refreshes widgets periodically. Tap for an exact countdown.","Android widget’ları belirli aralıklarla yeniler. Tam süre için dokun."),
                     modifier=Modifier.padding(8.dp),color=secondary,fontSize=14.sp,lineHeight=19.sp)
             } else {
-                Section(if(limit==1) "Выбери счётчик" else "Привычки · ${selected.size} из $limit")
+                Section(if(limit==1) loc("Выбери счётчик","Choose a counter","Sayaç seç") else loc("Привычки · ${selected.size} из $limit","Habits · ${selected.size} of $limit","Alışkanlıklar · ${selected.size} / $limit"))
                 Panel {
                     prefs.active.forEachIndexed { i,habit ->
                         if (i>0) Rule()
@@ -172,35 +136,35 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                         })
                     }
                 }
-                if (limit>1 && prefs.active.size>limit && selected.size==limit) Text("Чтобы заменить строку, сначала отключи один счётчик.",
+                if (limit>1 && prefs.active.size>limit && selected.size==limit) Text(loc("Чтобы заменить строку, сначала отключи один счётчик.","To replace a row, deselect a counter first.","Bir satırı değiştirmek için önce bir sayacı kaldır."),
                     modifier=Modifier.padding(8.dp),color=secondary,fontSize=14.sp)
-                if (prefs.active.size<MAX_COUNTERS) TextButton(onClick=configureHabits) { Text("Включить другие привычки") }
+                if (prefs.active.size<MAX_COUNTERS) TextButton(onClick=configureHabits) { Text(loc("Включить другие привычки","Enable other habits","Diğer alışkanlıkları aç")) }
             }
-            Section("Текст · ${text.label}")
+            Section(loc("Текст · ${text.label}","Text · ${text.label}","Yazı · ${text.label}"))
             Panel {
                 Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)) {
                     ColorChoices(WidgetInk.entries,text,{ it.label },{ Color(it.argb) }) { text=it }
-                    SliderLevel("Размер цифр",number,65f..130f) { number=it }
+                    SliderLevel(loc("Размер цифр","Number size","Sayı boyutu"),number,65f..130f) { number=it }
                 }
             }
-            Section("Фон виджета")
+            Section(loc("Фон виджета","Widget background","Widget arka planı"))
             Panel {
                 Column(Modifier.padding(horizontal=16.dp)) {
-                    SliderLevel("Матовость стекла",frost) { frost=it }
-                    SliderLevel("Прозрачность фона",transparency) { transparency=it }
-                    SliderLevel("Скругление углов",corners) { corners=it }
-                    if (photo!=null) SliderLevel("Размытие фото",blur) { blur=it }
+                    SliderLevel(loc("Матовость стекла","Glass opacity","Cam matlığı"),frost) { frost=it }
+                    SliderLevel(loc("Прозрачность фона","Background transparency","Arka plan saydamlığı"),transparency) { transparency=it }
+                    SliderLevel(loc("Скругление углов","Corner radius","Köşe yuvarlaklığı"),corners) { corners=it }
+                    if (photo!=null) SliderLevel(loc("Размытие фото","Photo blur","Fotoğraf bulanıklığı"),blur) { blur=it }
                 }
                 Rule()
-                Option(Mark.Widget,if(photo==null) "Выбрать фото" else "Заменить фото",
+                Option(Mark.Widget,if(photo==null) loc("Выбрать фото","Choose photo","Fotoğraf seç") else loc("Заменить фото","Change photo","Fotoğrafı değiştir"),
                     enabled=!busy,action={ if(!busy) choose.launch(arrayOf("image/*")) })
-                if (photo!=null) TextButton(enabled=!busy,onClick={photo=null}) { Text("Вернуть стекло") }
+                if (photo!=null) TextButton(enabled=!busy,onClick={photo=null}) { Text(loc("Вернуть стекло","Restore glass","Camı geri getir")) }
             }
-            if (error) Text("Не удалось открыть фото. Выбери другое изображение.", color=MaterialTheme.colorScheme.error)
-            Text(if (photo==null) "Для размытия выбери фото, например свои обои. Прозрачность и углы можно менять и без фото."
-                 else "Виджет сохраняет уменьшенный фрагмент фото на этом устройстве.",
+            if (error) Text(loc("Не удалось открыть фото. Выбери другое изображение.","Could not open photo. Choose another image.","Fotoğraf açılamadı. Başka bir görsel seç."), color=MaterialTheme.colorScheme.error)
+            Text(if (photo==null) loc("Для размытия выбери фото, например свои обои. Прозрачность и углы можно менять и без фото.","Choose a photo such as your wallpaper to blur. You can adjust transparency and corners without a photo.","Bulanıklaştırmak için duvar kâğıdı gibi bir fotoğraf seç. Saydamlığı ve köşeleri fotoğraf olmadan da değiştirebilirsin.")
+                 else loc("Виджет сохраняет уменьшенный фрагмент фото на этом устройстве.","The widget stores a small crop of the photo on this device.","Widget fotoğrafın küçültülmüş bir bölümünü bu cihazda saklar."),
                  color=secondary,fontSize=14.sp,lineHeight=19.sp,modifier=Modifier.padding(8.dp))
         }
-        Primary("Сохранить",(timer || selected.size in 1..limit) && !busy) { busy=true; save(selected.toList(),look) }
+        Primary(loc("Сохранить","Save","Kaydet"),(timer || selected.size in 1..limit) && !busy) { busy=true; save(selected.toList(),look) }
     }
 }

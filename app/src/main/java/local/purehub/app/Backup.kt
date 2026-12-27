@@ -18,7 +18,7 @@ import java.time.*
 private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: Long?,
                                val zone: String, val inSummary: Boolean,
                                val name: String = "", val scale: Scale = Scale.Days,
-                               val style: CounterStyle = CounterStyle(), val journal: Journal = Journal())
+                               val style: CounterStyle = CounterStyle(), val journal: Journal = Journal(), val alerts: AlertOptions = AlertOptions())
 @Serializable
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
@@ -26,11 +26,11 @@ private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val countdown: Countdown? = null, val appearance: Appearance = Appearance())
 
 object Backup {
-    private const val FORMAT = "PureHUB/4"
+    private const val FORMAT = "PureHUB/5"
     const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
-        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal) }
+        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal,it.alerts) }
         return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance))
             .encodeToByteArray().also { require(it.size<=MAX_BYTES) }
     }
@@ -47,7 +47,7 @@ object Backup {
         val file=Json.decodeFromString<CopyFile>(out.toByteArray().decodeToString(throwOnInvalidSequence=true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4",FORMAT) && file.minute in 0..1439 && file.selected in keys)
         require(file.appearance.transparency in 0..100)
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
@@ -60,20 +60,23 @@ object Backup {
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
             val zone=ZoneId.of(row.zone)
-            require(file.format==FORMAT || row.journal==Journal())
+            require(file.format in setOf("PureHUB/4",FORMAT) || row.journal==Journal())
+            require(row.alerts.valid() && (file.format==FORMAT || row.alerts==AlertOptions()))
             row.journal.validate(row.epoch,now.atZone(zone).toLocalDate())
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
             if (row.id !in ids) {
                 require(row.id.matches(Regex("custom-[a-f0-9-]{36}")) && validName(row.name) && row.epoch!=null)
             }
-            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style,journal=row.journal)
+            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style,journal=row.journal,alerts=row.alerts)
         }
-        require(habits.distinctBy { it.label.lowercase() }.size==habits.size)
+        require(habits.filter { it.custom }.groupBy { it.name.lowercase() }.none { it.value.size>1 })
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
             haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,appearance=file.appearance).choose(file.selected)
     }
 
-    fun restore(old: Prefs, copy: Prefs) = copy.copy(widgets=old.widgets, looks=old.looks, sentDates=old.sentDates, history=old.history, unread=old.unread)
+    fun restore(old: Prefs, copy: Prefs) = copy.copy(habits=copy.habits.map { h ->
+        h.copy(reminderState=ReminderState(last=old.habits.find { it.id==h.id }?.reminderState?.last))
+    },widgets=old.widgets, looks=old.looks, sentDates=old.sentDates, history=old.history, unread=old.unread)
 }
 
 @Composable
@@ -94,16 +97,16 @@ fun BackupControls(first: Boolean = false) {
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri?.scheme == "content") work("Не удалось записать копию. Выберите другую папку.") {
+        if (uri?.scheme == "content") work(loc("Не удалось записать копию. Выберите другую папку.","Backup failed. Choose a different folder.","Yedek kaydedilemedi. Başka bir klasör seç.")) {
             withContext(Dispatchers.IO) {
                 val bytes = Backup.encode(app.store.data.first())
                 checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
             }
-            message = "Копия сохранена"
+            message = loc("Копия сохранена","Backup saved","Yedek kaydedildi")
         }
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri?.scheme == "content") work("Не удалось прочитать копию PureHUB. Проверьте файл и дату на телефоне. Данные не изменены.") {
+        if (uri?.scheme == "content") work(loc("Не удалось прочитать копию PureHUB. Проверьте файл и дату на телефоне. Данные не изменены.","Could not open this PureHUB backup. Check the file and device date. No data changed.","PureHUB yedeği açılamadı. Dosyayı ve telefonun tarihini kontrol et. Veriler değişmedi.")) {
             pending = withContext(Dispatchers.IO) {
                 checkNotNull(app.contentResolver.openInputStream(uri)).use { Backup.decode(it,app.clock.instant()) }
             }
@@ -111,35 +114,35 @@ fun BackupControls(first: Boolean = false) {
     }
     Panel {
         if (!first) {
-            Option(Mark.Export,"Сохранить копию",enabled=!busy,action={ if (!busy) warning=true })
+            Option(Mark.Export,loc("Сохранить копию","Save backup","Yedeği kaydet"),enabled=!busy,action={ if (!busy) warning=true })
             Rule()
         }
-        Option(Mark.Import,"Восстановить из файла",enabled=!busy,action={
+        Option(Mark.Import,loc("Восстановить из файла","Restore from file","Dosyadan geri yükle"),enabled=!busy,action={
             if (!busy) load.launch(arrayOf("*/*"))
         })
     }
-    if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text("Сохранить копию?") },
-        text={ Text("Файл JSON содержит счётчики, таймер, цели, расходы, заметки и причины срывов без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.") },
-        confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text("Выбрать папку") } },
-        dismissButton={ TextButton(onClick={ warning=false }) { Text("Отмена") } })
+    if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text(loc("Сохранить копию?","Save backup?","Yedek kaydedilsin mi?")) },
+        text={ Text(loc("Файл JSON содержит счётчики, таймер, цели, расходы, заметки и причины срывов без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.","This unencrypted JSON includes counters, timer, goals, spending, notes and reasons for resets. Use a private folder. Cloud drives upload the file.","Şifrelenmemiş JSON sayaçları, zamanlayıcıyı, hedefleri, harcamaları, notları ve sıfırlama nedenlerini içerir. Özel bir klasör seç. Bulut sürücüsü dosyayı sunucuya yükler.")) },
+        confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text(loc("Выбрать папку","Choose folder","Klasör seç")) } },
+        dismissButton={ TextButton(onClick={ warning=false }) { Text(loc("Отмена","Cancel","İptal")) } })
     pending?.let { copy ->
         val counters = copy.habits.filter { it.epoch != null }.joinToString("\n") {
-            it.settingName + " · " + it.start.toLocalDate().readable() + if (it.active) "" else " (скрыт)"
+            it.settingName + " · " + it.start.toLocalDate().readable() + if (it.active) "" else loc(" (скрыт)"," (hidden)"," (gizli)")
         }
-        val summary = counters + (copy.countdown?.let { "\nТаймер · ${it.title}" } ?: "")
-        AlertDialog(onDismissRequest={ pending=null }, title={ Text("Восстановить копию?") },
-            text={ Text("$summary\n\nФайл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.") },
+        val summary = counters + (copy.countdown?.let { loc("\nТаймер · ${it.title}","\nTimer · ${it.title}","\nZamanlayıcı · ${it.title}") } ?: "")
+        AlertDialog(onDismissRequest={ pending=null }, title={ Text(loc("Восстановить копию?","Restore backup?","Yedek geri yüklensin mi?")) },
+            text={ Text(loc("$summary\n\nФайл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.","$summary\n\nThis replaces your counters, calendar entries, streaks, timer and settings. Check notification permissions afterwards.","$summary\n\nSayaçlar, takvim kayıtları, seriler, zamanlayıcı ve ayarlar değiştirilecek. Sonra bildirim izinlerini kontrol et.")) },
             confirmButton={ TextButton(onClick={
                 pending=null
-                work("Не удалось завершить восстановление. Проверьте счётчики.") {
+                work(loc("Не удалось завершить восстановление. Проверьте счётчики.","Restore failed. Check your counters.","Geri yükleme başarısız. Sayaçlarını kontrol et.")) {
                     check(withContext(Dispatchers.IO) { app.sync { old -> Backup.restore(old,copy) } })
-                    message="Копия восстановлена"
+                    message=loc("Копия восстановлена","Backup restored","Yedek geri yüklendi")
                 }
-            }) { Text("Восстановить") } },
-            dismissButton={ TextButton(onClick={ pending=null }) { Text("Отмена") } })
+            }) { Text(loc("Восстановить","Restore","Geri yükle")) } },
+            dismissButton={ TextButton(onClick={ pending=null }) { Text(loc("Отмена","Cancel","İptal")) } })
     }
     message?.let {
         AlertDialog(onDismissRequest={ message=null },text={ Text(it) },
-            confirmButton={ TextButton(onClick={ message=null }) { Text("Закрыть") } })
+            confirmButton={ TextButton(onClick={ message=null }) { Text(loc("Закрыть","Close","Kapat")) } })
     }
 }

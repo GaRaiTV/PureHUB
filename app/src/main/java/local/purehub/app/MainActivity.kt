@@ -19,18 +19,23 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+enum class Extra { Counters, Gallery, About, Statistics, Share }
+
 class MainActivity : ComponentActivity() {
+    val guard=AppGuard(this)
     private val model by viewModels<HubModel>()
     private val app get() = application as HubApp
     private var launch by mutableIntStateOf(0)
     private var initialHabit by mutableStateOf<String?>(null)
 
     override fun attachBaseContext(base: Context) {
-        val config = Configuration(base.resources.configuration).apply { setLocale(ru) }
+        language=base.readLanguage()
+        val config = Configuration(base.resources.configuration).apply { setLocale(appLocale) }
         super.attachBaseContext(base.createConfigurationContext(config))
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        guard.start()
         if (savedInstanceState == null) initialHabit = intent.getStringExtra(HABIT)
         val configuring = intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE || intent.action == CONFIGURE
         val widgetId = if (configuring) intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0) else 0
@@ -57,16 +62,17 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         val current = prefs
-                        if (error) {
+                        val saved=rememberSaveableStateHolder()
+                        if(guard.locked) Unlock(guard) else if (error) {
                             Column(Modifier.padding(24.dp)) {
-                                Text("Не удалось открыть или сохранить данные. Проверь свободное место.")
-                                Primary("Повторить") { recreate() }
+                                Text(loc("Не удалось открыть или сохранить данные. Проверь свободное место.","Cannot read or save data. Check available storage.","Veriler açılamadı veya kaydedilemedi. Boş alanı kontrol et."))
+                                Primary(loc("Повторить","Retry","Tekrar dene")) { recreate() }
                             }
                         } else if (current == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                        else key(launch) {
+                        else saved.SaveableStateProvider("content") { key(launch) {
                             Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 17.dp)) {
                                 Routes(current, widgetId)
-                            }
+                            } }
                         }
                     }
                 }
@@ -81,6 +87,10 @@ class MainActivity : ComponentActivity() {
         launch++
     }
 
+    override fun onStop() {
+        guard.background()
+        super.onStop()
+    }
     override fun onResume() {
         super.onResume()
         app.commit()
@@ -88,6 +98,10 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Routes(prefs: Prefs, widgetId: Int) {
+        var extra by rememberSaveable { mutableStateOf<Extra?>(null) }
+        var statsId by rememberSaveable { mutableStateOf("") }
+        val details=prefs.active.find { it.id==statsId }
+        val more:(Extra,String)->Unit={ destination,id -> statsId=id;extra=destination }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var bell by rememberSaveable { mutableStateOf(false) }
         var inbox by rememberSaveable { mutableStateOf(false) }
@@ -109,11 +123,12 @@ class MainActivity : ComponentActivity() {
                 if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
             }
         }
-        BackHandler(calendar != null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
+        BackHandler(extra!=null || calendar != null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
             when {
-                calendar != null -> calendar = null
                 editor != null -> editor = null
-                bell -> bell = false
+                bell -> bell=false
+                extra!=null -> extra=null
+                calendar != null -> calendar=null
                 inbox -> inbox = false
                 personalize -> personalize = false
                 manage -> manage = false
@@ -126,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 val adding=editor==NEW_COUNTER
                 app.commit({ old ->
                     changes.fold(old) { state, habit ->
-                        if (adding) state.add(habit)
+                        if (adding || (!old.ready && habit.custom)) state.add(habit)
                         else {
                             val current = state.habits.first { it.id == habit.id }
                             state.update(current.copy(epoch=habit.epoch,zone=habit.zone,enabled=habit.enabled,name=habit.name))
@@ -134,16 +149,17 @@ class MainActivity : ComponentActivity() {
                     }.copy(ready = true)
                 }) {
                     editor = null
-                    if (adding && !manage) tab=Tab.Home
+                    if (adding && !manage) { extra=null;tab=Tab.Home }
                 }
             }
+            bell -> NotificationCenter(prefs,save) { bell=false }
+            extra==Extra.About -> { TopBar(back={extra=null}); About() }
+            extra==Extra.Counters -> CounterManager(prefs,save,openEditor) { extra=null }
+            extra==Extra.Gallery -> WidgetGallery(prefs) { extra=null }
+            extra==Extra.Statistics && details!=null -> Statistics(details,app.clock,{extra=null}) { extra=Extra.Share }
+            extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { extra=null }
             calendarHabit!=null -> key(calendarHabit.id) {
-                CalendarScreen(calendarHabit,app.clock,save) { calendar=null }
-            }
-            bell -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                TopBar(back = { bell = false })
-                Heading("Уведомления")
-                Notifications(prefs, save)
+                CalendarScreen(calendarHabit,app.clock,save,stats={more(Extra.Statistics,calendarHabit.id)}) { calendar=null }
             }
             inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id ->
                 if (id==TIMER_ID) tab=Tab.Timer else { initialHabit=id; tab=Tab.Home }
@@ -160,24 +176,23 @@ class MainActivity : ComponentActivity() {
             personalize -> Personalize(prefs,app.clock,save) { personalize=false }
             manage -> Column {
                 TopBar(back = { manage = false })
-                Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor) { bell = true } }
-                Primary("К виджету", prefs.active.isNotEmpty()) { manage = false }
+                Box(Modifier.weight(1f)) { Preferences(prefs, save, openEditor,open={extra=it}) { bell = true } }
+                Primary(loc("К виджету","Back to widget","Widget’a dön"), prefs.active.isNotEmpty()) { manage = false }
             }
             else -> Column(Modifier.fillMaxSize()) {
                 TopBar(onBell = { inbox = true },unread=prefs.unread,
-                    add=if (tab==Tab.Home && prefs.canAdd) ({ openEditor(NEW_COUNTER,true) }) else null)
+                    add=if (tab==Tab.Home && prefs.canAdd) ({ extra=Extra.Counters }) else null)
                 NavigationSurface(tab, { tab = it }) {
                     when {
-                        tab == Tab.About -> About()
                         tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save)
-                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true }) { bell = true }
+                        tab == Tab.Settings -> Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
                         prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Glyph(Mark.Watch, 54.dp, lime)
-                            Heading("Выберите счётчик")
-                            Primary("В настройки") { tab = Tab.Settings }
+                            Heading(loc("Выберите счётчик","Choose a counter","Sayaç seç"))
+                            Primary(loc("В настройки","Go to settings","Ayarlara git")) { tab = Tab.Settings }
                         }
-                        tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save) { calendar=it }
+                        tab == Tab.Awards -> Awards(visiblePrefs, app.clock, select,save,more) { calendar=it }
                         else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) }, { calendar=it }) { id ->
                             select(id); tab = Tab.Awards
                         }

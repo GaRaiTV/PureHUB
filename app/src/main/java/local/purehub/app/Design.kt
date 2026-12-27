@@ -23,6 +23,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 enum class Mark(val svg: String) {
+    Chart("M3 3 V21 H21 M8 16 V11 M13 16 V5 M18 16 V8"),
+    Share("M9 12 A3 3 0 1 0 3 12 A3 3 0 1 0 9 12 M21 5 A3 3 0 1 0 15 5 A3 3 0 1 0 21 5 M21 19 A3 3 0 1 0 15 19 A3 3 0 1 0 21 19 M9 11 L15 6 M9 13 L15 18"),
+    Lock("M6 10 H18 Q20 10 20 12 V19 Q20 21 18 21 H6 Q4 21 4 19 V12 Q4 10 6 10 M7 10 V7 A5 5 0 0 1 17 7 V10 M12 14 V17"),
+    Globe("M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M2 12 H22 M12 2 Q3 12 12 22 Q21 12 12 2"),
+    Tea("M3 6 H17 V13 Q17 18 12 18 H8 Q3 18 3 13 Z M17 7 H19 A3 3 0 0 1 19 13 H17 M3 21 H18 M8 2 V3 M12 2 V3"),
     Target("M22 12 A10 10 0 1 1 12 2 A10 10 0 0 1 22 12 M17 12 A5 5 0 1 1 12 7 A5 5 0 0 1 17 12 M12 11.6 V12.4"),
     Wallet("M4 6 H19 Q22 6 22 9 V18 Q22 21 19 21 H5 Q2 21 2 18 V6 Q2 4 5 4 L17 2 V6 M22 11 H17 A2.5 2.5 0 0 0 17 16 H22"),
     Note("M12 3 H5 Q3 3 3 5 V19 Q3 21 5 21 H19 Q21 21 21 19 V12 M9 15 L10 11 L19 2 L22 5 L13 14 Z"),
@@ -129,13 +134,13 @@ fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @C
 fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null, unread: Boolean = false, add: (() -> Unit)? = null) {
     val tap = pulse()
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Назад" }) {
+        if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = loc("Назад","Back","Geri") }) {
             Glyph(Mark.Back)
         }
         Text(stringResource(R.string.app_name), fontSize = 28.sp, fontWeight = FontWeight.Bold,
             letterSpacing = (-0.8).sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
         if (add!=null) {
-            IconButton(onClick={ tap(); add() },modifier=Modifier.semantics { contentDescription="Новый счётчик" }) {
+            IconButton(onClick={ tap(); add() },modifier=Modifier.semantics { contentDescription=loc("Новый счётчик","New counter","Yeni sayaç") }) {
                 Glyph(Mark.Plus,25.dp)
             }
             Spacer(Modifier.width(6.dp))
@@ -143,7 +148,7 @@ fun TopBar(onBell: (() -> Unit)? = null, back: (() -> Unit)? = null, unread: Boo
         if (onBell != null) {
             Box(Modifier.size(48.dp).shadow(4.dp, CircleShape).background(plate)
                 .clickable(role = Role.Button) { tap(); onBell() }
-                .semantics { contentDescription = "История уведомлений" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = loc("История уведомлений","Notification history","Bildirim geçmişi") }, contentAlignment = Alignment.Center) {
                 Glyph(Mark.Bell, 25.dp)
                 if (unread) Box(Modifier.offset(9.dp,(-9).dp).size(10.dp).background(accent,CircleShape)
                     .border(1.dp,plate,CircleShape))
@@ -161,7 +166,9 @@ fun Heading(title: String) = Text(title, fontWeight = FontWeight.Bold, fontSize 
 fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp, top = 15.dp, bottom = 8.dp).semantics { heading() })
 
-enum class Tab(val label: String, val icon: Mark) {
-    Home("Главная", Mark.Home), Awards("Награды", Mark.Cup),
-    Timer("Таймер", Mark.Timer), Settings("Настройки", Mark.Gear), About("Инфо", Mark.Info)
+enum class Tab(private val labelText: Words, val icon: Mark) {
+    Home(Words("Главная","Home","Ana sayfa"), Mark.Home), Awards(Words("Награды","Awards","Ödüller"), Mark.Cup),
+    Timer(Words("Таймер","Timer","Zamanlayıcı"), Mark.Timer), Settings(Words("Настройки","Settings","Ayarlar"), Mark.Gear);
+
+    val label get()=labelText.value
 }

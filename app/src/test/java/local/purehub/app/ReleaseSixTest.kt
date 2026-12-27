@@ -74,7 +74,7 @@ class ReleaseSixTest {
         val c=Countdown("Путешествие",t.epochSecond,t.epochSecond+DAY,"Asia/Tokyo")
         val state=p.add(custom(1)).add(custom(2)).copy(countdown=c)
         assertEquals(state,Backup.decode(Backup.encode(state).inputStream(),t))
-        val old=Backup.encode(p).decodeToString().replace("PureHUB/4","PureHUB/1")
+        val old=Backup.encode(p).decodeToString().replace("PureHUB/5","PureHUB/1")
         assertEquals(p,Backup.decode(old.byteInputStream(),t))
         val invalid=state.copy(countdown=c.copy(end=c.begin))
         assertTrue(runCatching { Backup.decode(Backup.encode(invalid).inputStream(),t) }.isFailure)

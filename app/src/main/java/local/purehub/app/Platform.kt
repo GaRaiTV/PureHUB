@@ -39,10 +39,10 @@ internal fun Context.openPage(habit: String?): PendingIntent {
 
 fun Context.post(message: Delivery): Boolean {
     val manager = getSystemService(NotificationManager::class.java)
-    val (channel,label) = when(message.id) {
-        null -> "summary" to "Ежедневная сводка"
-        TIMER_ID -> "timer" to "Завершение таймера"
-        else -> "awards" to "Награды"
+    val (channel,label) = if(message.reminder) "habits" to loc("Привычки","Habits","Alışkanlıklar") else when(message.id) {
+        null -> "summary" to loc("Ежедневная сводка","Daily summary","Günlük özet")
+        TIMER_ID -> "timer" to loc("Завершение таймера","Timer completion","Zamanlayıcı bitişi")
+        else -> "awards" to loc("Награды","Awards","Ödüller")
     }
     manager.createNotificationChannel(NotificationChannel(channel,label,NotificationManager.IMPORTANCE_DEFAULT))
     if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
@@ -57,7 +57,7 @@ fun Context.post(message: Delivery): Boolean {
     try {
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) {
-            manager.notify(message.id ?: "summary", 1, notification)
+            manager.notify(message.id ?: "summary", if(message.reminder) 2 else 1, notification)
             return true
         }
     } catch (_: SecurityException) {

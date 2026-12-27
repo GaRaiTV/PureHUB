@@ -101,8 +101,8 @@ class ReleaseEightTest {
         assertTrue(bytes.size>32768)
         assertEquals(h,Backup.decode(bytes.inputStream(),now).active.single())
         val old=p.update(base.copy(journal=Journal()))
-        for (v in 1..3) {
-            val text=Backup.encode(old).decodeToString().replace("PureHUB/4","PureHUB/$v")
+        for (v in 1..4) {
+            val text=Backup.encode(old).decodeToString().replace("PureHUB/5","PureHUB/$v")
             assertEquals(old,Backup.decode(text.byteInputStream(),now))
         }
     }

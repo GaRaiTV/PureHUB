@@ -11,18 +11,24 @@ const val TIMER_ID = "countdown"
 const val TITLE_LIMIT = 24
 const val HISTORY_LIMIT = 100
 
-enum class Scale(val title: String, private val one: String, private val few: String, private val many: String) {
-    Days("Дни","день","дня","дней"),
-    Weeks("Недели","неделя","недели","недель"),
-    Months("Месяцы","месяц","месяца","месяцев"),
-    Years("Годы","год","года","лет");
+enum class Scale(private val titleText: Words, private val oneText: Words, private val fewText: Words, private val manyText: Words) {
+    Days(Words("Дни","Days","Gün"),Words("день","day","gün"),Words("дня","days","gün"),Words("дней","days","gün")),
+    Weeks(Words("Недели","Weeks","Hafta"),Words("неделя","week","hafta"),Words("недели","weeks","hafta"),Words("недель","weeks","hafta")),
+    Months(Words("Месяцы","Months","Ay"),Words("месяц","month","ay"),Words("месяца","months","ay"),Words("месяцев","months","ay")),
+    Years(Words("Годы","Years","Yıl"),Words("год","year","yıl"),Words("года","years","yıl"),Words("лет","years","yıl"));
+
+    val title get()=titleText.value
+    val one get()=oneText.value
+    val few get()=fewText.value
+    val many get()=manyText.value
+
 
     fun unit(n: Long) = plural(n, one, few, many)
 }
 
 data class Reading(val count: Long, val remainder: Long, val span: Long) {
     val fraction get() = (remainder.toDouble()/span).toFloat().coerceIn(0f,1f)
-    val detail get() = if (remainder < DAY) hms(remainder) else "${remainder/DAY} д. · ${hms(remainder)}"
+    val detail get() = if (remainder < DAY) hms(remainder) else loc("${remainder/DAY} д. · ${hms(remainder)}","${remainder/DAY} d · ${hms(remainder)}","${remainder/DAY} gün · ${hms(remainder)}")
 }
 
 fun hms(seconds: Long): String {
@@ -57,24 +63,24 @@ data class Countdown(val title: String, val begin: Long, val end: Long, val zone
     fun remaining(now: Instant) = (end-now.epochSecond).coerceAtLeast(0)
     fun fraction(now: Instant) = passed(now).toDouble()/length
     fun status(now: Instant) = when {
-        now.epochSecond < begin -> "До старта"
-        now.epochSecond >= end -> "Завершён"
-        else -> "До финиша"
+        now.epochSecond < begin -> loc("До старта","Until start","Başlangıca")
+        now.epochSecond >= end -> loc("Завершён","Finished","Tamamlandı")
+        else -> loc("До финиша","Until finish","Bitişe")
     }
 }
 
 @Serializable
-data class Notice(val time: Long, val id: String?, val body: String) {
-    val title get() = when (id) {
-        null -> "Ежедневная сводка"
-        TIMER_ID -> "Таймер"
-        else -> "Новая награда"
+data class Notice(val time: Long, val id: String?, val body: String, val reminder:Boolean=false) {
+    val title get() = if(reminder) loc("Напоминание","Reminder","Hatırlatma") else when (id) {
+        null -> loc("Ежедневная сводка","Daily summary","Günlük özet")
+        TIMER_ID -> loc("Таймер","Timer","Zamanlayıcı")
+        else -> loc("Новая награда","New award","Yeni ödül")
     }
 }
 
 fun Prefs.record(delivered: List<Delivery>, now: Instant): Prefs {
     if (delivered.isEmpty()) return this
-    val batch = delivered.map { Notice(now.epochSecond, it.id, it.body) }
+    val batch = delivered.map { Notice(now.epochSecond, it.id, it.body,it.reminder) }
     return copy(history=(batch + history).take(HISTORY_LIMIT), unread=true)
 }
 

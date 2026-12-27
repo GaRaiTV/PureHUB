@@ -5,27 +5,38 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val ru = Locale.forLanguageTag("ru-RU")
-private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", ru)
+private val dateFormat get() = DateTimeFormatter.ofPattern("d MMMM yyyy", appLocale)
 fun LocalDate.readable(): String = format(dateFormat)
 fun Int.clockText(): String = "%02d:%02d".format(Locale.ROOT, this / 60, this % 60)
 
 fun plural(n: Long, one: String, few: String, many: String): String = when {
+    language!=Language.RU -> if(n==1L) one else many
     n % 100 in 11L..14L -> many
     n % 10 == 1L -> one
     n % 10 in 2L..4L -> few
     else -> many
 }
-fun unitDays(n: Long) = plural(n, "день", "дня", "дней")
+fun unitDays(n: Long) = plural(n, loc("день","day","gün"), loc("дня","days","gün"), loc("дней","days","gün"))
 fun daysText(n: Long) = "$n ${unitDays(n)}"
-fun remaining(n: Long) = plural(n, "Остался", "Осталось", "Осталось") + " " + daysText(n)
-
-enum class Kind(val id: String, val nameRu: String, val label: String, val suffix: String) {
-    Alcohol("alcohol", "Алкоголь", "Без алкоголя", "трезвости"),
-    Smoke("smoke", "Курение", "Без сигарет", "без сигарет"),
-    Sugar("sugar", "Сладкое", "Без сладкого", "без сладкого")
+fun remaining(n: Long) = when(language) {
+    Language.EN -> "${daysText(n)} left"
+    Language.TR -> "${daysText(n)} kaldı"
+    Language.RU -> plural(n,"Остался","Осталось","Осталось")+" "+daysText(n)
 }
-enum class ThemeMode(val label: String) { System("Как в системе"), Light("Светлая"), Dark("Тёмная"), Amoled("Чёрная AMOLED") }
+
+enum class Kind(val id: String, private val nameRuText: Words, private val labelText: Words, private val suffixText: Words) {
+    Alcohol("alcohol", Words("Алкоголь","Alcohol","Alkol"), Words("Без алкоголя","Alcohol-free","Alkolsüz"), Words("трезвости","sober","alkolsüz")),
+    Smoke("smoke", Words("Курение","Smoking","Sigara"), Words("Без сигарет","Smoke-free","Sigarasız"), Words("без сигарет","smoke-free","sigarasız")),
+    Sugar("sugar", Words("Сладкое","Sweets","Tatlı"), Words("Без сладкого","No sweets","Tatlısız"), Words("без сладкого","without sweets","tatlısız"));
+
+    val nameRu get()=nameRuText.value
+    val label get()=labelText.value
+    val suffix get()=suffixText.value
+}
+enum class ThemeMode(private val labelText: Words) { System(Words("Как в системе","Use device theme","Sistem ayarı")), Light(Words("Светлая","Light","Açık")), Dark(Words("Тёмная","Dark","Koyu")), Amoled(Words("Чёрная AMOLED","AMOLED black","AMOLED siyah"));
+
+    val label get()=labelText.value
+}
 
 @Serializable
 data class Habit(
@@ -39,7 +50,9 @@ data class Habit(
     val name: String = "",
     val scale: Scale = Scale.Days,
     val style: CounterStyle = CounterStyle(),
-    val journal: Journal = Journal()
+    val journal: Journal = Journal(),
+    val alerts: AlertOptions = AlertOptions(),
+    val reminderState: ReminderState = ReminderState()
 ) {
     val kind get() = Kind.entries.firstOrNull { it.id == id }
     val custom get() = kind == null
@@ -47,7 +60,7 @@ data class Habit(
     val settingName get() = kind?.nameRu ?: name
     val active get() = enabled && epoch != null
     val start get() = Instant.ofEpochSecond(requireNotNull(epoch)).atZone(ZoneId.of(zone))
-    val dateLabel get() = "С " + start.toLocalDate().readable()
+    val dateLabel get() = loc("С ","Since ","Başlangıç · ") + start.toLocalDate().readable()
     fun elapsed(now: Instant): Long = (now.epochSecond - requireNotNull(epoch)).coerceAtLeast(0)
     fun fullDays(now: Instant) = elapsed(now) / DAY
     fun nextDay(now: Instant): Instant = start.toInstant().plusSeconds((fullDays(now) + 1) * DAY)
@@ -114,7 +127,7 @@ fun Habit.progress(now: Instant): Progress {
     val origin = start
     val base = origin.toInstant()
     fun fixed(days: Long, badge: Int) = Goal(base.plusSeconds(days * DAY), daysText(days), badge)
-    fun year(y: Long) = Goal(origin.plusYears(y).toInstant(), "$y " + plural(y, "год", "года", "лет"), 5)
+    fun year(y: Long) = Goal(origin.plusYears(y).toInstant(), "$y " + plural(y, loc("год","year","yıl"), loc("года","years","yıl"), loc("лет","years","yıl")), 5)
     val goals = mutableListOf(fixed(1, 0), fixed(7, 1), fixed(30, 2), fixed(90, 3),
         fixed(180, 4), year(1), year(2), fixed(1000, 6))
     var y = 3L
@@ -139,7 +152,7 @@ fun nextReminder(now: Instant, zone: ZoneId, minute: Int, sent: Set<String>): In
     }
 }
 
-data class Delivery(val id: String?, val body: String)
+data class Delivery(val id: String?, val body: String, val reminder:Boolean=false)
 data class Plan(val prefs: Prefs, val deliveries: List<Delivery>, val wake: Instant?)
 
 // A single transaction claims messages before posting them. A delayed alarm never replays a backlog.
@@ -170,25 +183,43 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         if (count > (habit.credited[key] ?: 0)) {
             val goal = progress.earned.last()
             if (allowed && before.ready && before.awards && state.awards &&
-                old?.epoch == habit.epoch && old?.zone == habit.zone && now.epochSecond - goal.at.epochSecond < DAY) {
-                messages += Delivery(habit.id, "Новая награда! " + habit.target(goal))
+                habit.alerts.allows(goal.badge) && old?.alerts?.allows(goal.badge)==true &&
+                old.epoch == habit.epoch && old.zone == habit.zone && now.epochSecond - goal.at.epochSecond < DAY) {
+                messages += Delivery(habit.id, loc("Новая награда! ","New award! ","Yeni ödül! ") + habit.target(goal))
             }
             state = state.update(habit.copy(credited = habit.credited + (key to count)))
         }
         habit.journal.target?.let { target ->
             val at=habit.start.toInstant().plusSeconds(target*DAY)
             if (!habit.journal.notified && at<=now) {
-                if (allowed && before.ready && before.awards && state.awards && old?.epoch==habit.epoch &&
+                if (allowed && before.ready && before.awards && state.awards && habit.alerts.personal &&
+                    old?.alerts?.personal==true && old.epoch==habit.epoch &&
                     old?.journal?.target==target && now.epochSecond-at.epochSecond<DAY) {
                     // Android replaces notifications with the same counter ID. Keep one
                     // matching history entry when a goal and milestone coincide.
                     messages.removeAll { it.id==habit.id }
-                    messages+=Delivery(habit.id,"Личная цель достигнута! ${habit.label} · ${daysText(target.toLong())}")
+                    messages+=Delivery(habit.id,loc("Личная цель достигнута! ${habit.label} · ${daysText(target.toLong())}","Personal goal achieved! ${habit.label} · ${daysText(target.toLong())}","Kişisel hedefe ulaştın! ${habit.label} · ${daysText(target.toLong())}"))
                 }
                 state=state.editHabit(habit.id) { it.copy(journal=it.journal.copy(notified=true)) }
-            } else if (at>now && state.awards && allowed) wake+=at
+            } else if (at>now && state.awards && habit.alerts.personal && allowed) wake+=at
         }
-        if (state.awards && allowed) wake += progress.next.at
+        if (state.awards && allowed && habit.alerts.awards) wake += progress.next.at
+        val options=habit.alerts
+        val alarm=habit.reminderState
+        var last=alarm.last
+        val enabled=options.reminder && allowed
+        if (enabled && old?.epoch==habit.epoch && old?.alerts?.reminder==true &&
+            old.alerts.minute==options.minute && old.alerts.weekdays==options.weekdays &&
+            alarm.zone==zone.id && alarm.due!=null && alarm.due<=now.epochSecond &&
+            Instant.ofEpochSecond(alarm.due).atZone(zone).toLocalDate()==date &&
+            current!=last && date.dayOfWeek.value in options.weekdays) {
+            messages+=Delivery(habit.id,"${habit.label} · ${daysText(habit.fullDays(now))}\n"+habit.notes().let { it[Math.floorMod(date.toEpochDay(),it.size.toLong()).toInt()] },true)
+            last=current
+        }
+        val nextAlarm=if(enabled) options.next(now,zone,last) else null
+        if(nextAlarm!=null) wake+=nextAlarm
+        val nextState=ReminderState(nextAlarm?.epochSecond,nextAlarm?.let { zone.id },last)
+        if(alarm!=nextState) state=state.editHabit(habit.id) { it.copy(reminderState=nextState) }
         if (state.widgets.keys.any { id -> state.rows(id).any { it.id == habit.id } }) {
             wake += habit.nextDay(now)
         }
@@ -201,7 +232,7 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         if (timer.notify && !timer.notified) {
             if (timer.end <= now.epochSecond) {
                 if (allowed && before.countdown == timer && now.epochSecond - timer.end < DAY)
-                    messages += Delivery(TIMER_ID, "Завершён таймер «${timer.title}»")
+                    messages += Delivery(TIMER_ID, loc("Завершён таймер «${timer.title}»","Timer finished · ${timer.title}","Zamanlayıcı bitti · ${timer.title}"))
                 state = state.copy(countdown=timer.copy(notified=true))
             } else if (allowed) wake += Instant.ofEpochSecond(timer.end)
         }

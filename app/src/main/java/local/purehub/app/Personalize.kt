@@ -42,38 +42,38 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, back: () -> Unit) {
     var transparency by remember(look.transparency) { mutableIntStateOf(look.transparency) }
     TopBar(back=back)
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=20.dp)) {
-        Heading("Персонализация")
+        Heading(loc("Персонализация","Personalisation","Kişiselleştirme"))
         if (prefs.active.isNotEmpty()) {
-            Section("Счётчики")
+            Section(loc("Счётчики","Counters","Sayaçlar"))
             CounterList(prefs.active,{ editing=it },{ order -> save { it.reorder(order) } })
-            Text(if(prefs.active.size>1) "Нажми на название, чтобы оформить кольцо. Потяни за три полоски справа, чтобы поменять порядок."
-                else "Нажми на название, чтобы выбрать цвет, толщину кольца и значок.",
+            Text(if(prefs.active.size>1) loc("Нажми на название, чтобы оформить кольцо. Потяни за три полоски справа, чтобы поменять порядок.","Tap a name to style its ring. Drag the handle on the right to reorder.","Halkayı düzenlemek için ada dokun. Sırayı değiştirmek için sağdaki üç çizgiyi sürükle.")
+                else loc("Нажми на название, чтобы выбрать цвет, толщину кольца и значок.","Tap a name to choose the colour, ring thickness and icon.","Renk, halka kalınlığı ve simge için ada dokun."),
                 Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
-        } else Text("Включи счётчик в настройках, чтобы изменить его оформление.",color=secondary)
-        Section("Главная")
+        } else Text(loc("Включи счётчик в настройках, чтобы изменить его оформление.","Enable a counter in Settings to personalise it.","Görünümü değiştirmek için ayarlardan bir sayaç aç."),color=secondary)
+        Section(loc("Главная","Home","Ana sayfa"))
         Panel {
-            Option(Mark.Sun,"Фразы дня",checked=look.motivation,toggle={ show ->
+            Option(Mark.Sun,loc("Фразы дня","Daily messages","Günün sözleri"),checked=look.motivation,toggle={ show ->
                 save { it.copy(appearance=it.appearance.copy(motivation=show)) }
             })
             Rule()
             Column(Modifier.padding(horizontal=15.dp,vertical=12.dp)) {
-                Text("Скорость анимации",fontSize=17.sp,fontWeight=FontWeight.Medium)
+                Text(loc("Скорость анимации","Animation speed","Animasyon hızı"),fontSize=17.sp,fontWeight=FontWeight.Medium)
                 Segments(Speed.entries,look.speed,{ it.label }) { speed ->
                     save { it.copy(appearance=it.appearance.copy(speed=speed)) }
                 }
             }
         }
-        Section("Нижняя панель")
+        Section(loc("Нижняя панель","Bottom bar","Alt çubuk"))
         Panel {
             Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
-                SliderLevel("Прозрачность панели",transparency,finished={
+                SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),transparency,finished={
                     val value=transparency
                     save { it.copy(appearance=it.appearance.copy(transparency=value)) }
                 }) { transparency=it }
             }
         }
         CompositionLocalProvider(LocalAppearance provides look.copy(transparency=transparency)) {
-            Box(Modifier.padding(top=12.dp).clearAndSetSemantics { contentDescription="Образец нижней панели" }) {
+            Box(Modifier.padding(top=12.dp).clearAndSetSemantics { contentDescription=loc("Образец нижней панели","Bottom bar preview","Alt çubuk önizlemesi") }) {
                 Dock(Tab.Home,{},preview=true)
             }
         }
@@ -114,11 +114,11 @@ private fun CounterList(active: List<Habit>, edit: (String)->Unit, commit: (List
                 if (ids.size>1) {
                     Box(Modifier.width(54.dp).fillMaxHeight()
                         .semantics {
-                            contentDescription="Порядок · "+h.label
-                            stateDescription="${i+1} из ${ids.size}"
+                            contentDescription=loc("Порядок · ","Order · ","Sıra · ")+h.label
+                            stateDescription=loc("${i+1} из ${ids.size}","${i+1} of ${ids.size}","${i+1} / ${ids.size}")
                             customActions=buildList {
-                                if(i>0) add(CustomAccessibilityAction("Выше") { move(id,i-1); commit(order); true })
-                                if(i<ids.lastIndex) add(CustomAccessibilityAction("Ниже") { move(id,i+1); commit(order); true })
+                                if(i>0) add(CustomAccessibilityAction(loc("Выше","Move up","Yukarı")) { move(id,i-1); commit(order); true })
+                                if(i<ids.lastIndex) add(CustomAccessibilityAction(loc("Ниже","Move down","Aşağı")) { move(id,i+1); commit(order); true })
                             }
                         }.pointerInput(ids,step) {
                             detectVerticalDragGestures(
@@ -154,13 +154,13 @@ private fun StyleEditor(habit: Habit, clock: Clock, cancel: ()->Unit, apply: (Co
     TopBar(back=cancel)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Heading("Вид счётчика")
+            Heading(loc("Вид счётчика","Counter style","Sayaç görünümü"))
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) { Ring(draft,sample,preview=true) }
-            Section("Цвет · ${tone.label}")
+            Section(loc("Цвет · ${tone.label}","Colour · ${tone.label}","Renk · ${tone.label}"))
             ColorChoices(RingTone.entries,tone,{ it.label },{ it.tint }) { tone=it }
-            Section("Толщина кольца")
+            Section(loc("Толщина кольца","Ring thickness","Halka kalınlığı"))
             Segments(Weight.entries,weight,{ it.label }) { weight=it }
-            Section("Значок · ${symbol.label}")
+            Section(loc("Значок · ${symbol.label}","Icon · ${symbol.label}","Simge · ${symbol.label}"))
             Column(Modifier.selectableGroup()) {
                 Symbol.entries.chunked(6).forEach { symbols ->
                     Row(Modifier.fillMaxWidth()) {
@@ -177,10 +177,10 @@ private fun StyleEditor(habit: Habit, clock: Clock, cancel: ()->Unit, apply: (Co
                 }
             }
             TextButton(onClick={ tone=RingTone.Lime; symbol=Symbol.Default; weight=Weight.Regular }) {
-                Text("Вернуть стандартный вид")
+                Text(loc("Вернуть стандартный вид","Restore defaults","Varsayılana dön"))
             }
         }
-        Primary("Сохранить") { apply(draft.style) }
+        Primary(loc("Сохранить","Save","Kaydet")) { apply(draft.style) }
     }
 }
 

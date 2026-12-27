@@ -14,20 +14,20 @@ import java.time.format.DateTimeFormatter
 fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open: (String)->Unit) {
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(p.unread) { if (p.unread) save { it.copy(unread=false) } }
-    val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",ru) }
+    val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale) }
     Column(Modifier.fillMaxSize()) {
         TopBar(back=close)
-        Heading("История уведомлений")
+        Heading(loc("История уведомлений","Notification history","Bildirim geçmişi"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick=settings) { Text("Настроить уведомления") }
-            if (p.history.isNotEmpty()) TextButton(onClick={confirm=true}) { Text("Очистить") }
+            TextButton(onClick=settings) { Text(loc("Настроить уведомления","Notification settings","Bildirim ayarları")) }
+            if (p.history.isNotEmpty()) TextButton(onClick={confirm=true}) { Text(loc("Очистить","Clear","Temizle")) }
         }
         if (p.history.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top=56.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 Glyph(Mark.Bell,52.dp,secondary)
                 Spacer(Modifier.height(16.dp))
-                Text("Здесь пока пусто",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                Text("Сюда попадут новые сводки, награды и сообщения таймера PureHUB.",
+                Text(loc("Здесь пока пусто","Nothing here yet","Henüz kayıt yok"),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                Text(loc("Сюда попадут новые сводки, напоминания, награды и сообщения таймера PureHUB.","New summaries, reminders, awards and timer messages will appear here.","Yeni özetler, hatırlatmalar, ödüller ve zamanlayıcı mesajları burada görünür."),
                     color=secondary,modifier=Modifier.padding(16.dp),
                     textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -38,12 +38,12 @@ fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open:
                 Panel(onClick=if(id!=null) ({open(id)}) else null) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Glyph(when(n.id){null -> Mark.Sun; TIMER_ID -> Mark.Timer; else -> Mark.Cup},23.dp,accent)
+                            Glyph(if(n.reminder) Mark.Bell else when(n.id){null -> Mark.Sun; TIMER_ID -> Mark.Timer; else -> Mark.Cup},23.dp,accent)
                             Spacer(Modifier.width(10.dp))
                             Text(n.title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                             if(id!=null) Glyph(Mark.Right,16.dp,secondary)
                         }
-                        Text(n.body.removePrefix("Новая награда! "),modifier=Modifier.padding(vertical=7.dp))
+                        Text(n.body.removePrefix(loc("Новая награда! ","New award! ","Yeni ödül! ")),modifier=Modifier.padding(vertical=7.dp))
                         Text(Instant.ofEpochSecond(n.time).atZone(ZoneId.systemDefault()).format(fmt),
                             color=secondary,fontSize=13.sp)
                     }
@@ -51,8 +51,8 @@ fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open:
             }
         }
     }
-    if(confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Очистить историю?")},
-        text={Text("Счётчики и награды сохранятся.")},
-        confirmButton={TextButton(onClick={ save { it.copy(history=emptyList(),unread=false) };confirm=false }) { Text("Очистить") }},
-        dismissButton={TextButton(onClick={confirm=false}) { Text("Отмена") }})
+    if(confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text(loc("Очистить историю?","Clear history?","Geçmiş temizlensin mi?"))},
+        text={Text(loc("Счётчики и награды сохранятся.","Counters and awards will be kept.","Sayaçlar ve ödüller korunacak."))},
+        confirmButton={TextButton(onClick={ save { it.copy(history=emptyList(),unread=false) };confirm=false }) { Text(loc("Очистить","Clear","Temizle")) }},
+        dismissButton={TextButton(onClick={confirm=false}) { Text(loc("Отмена","Cancel","İptal")) }})
 }

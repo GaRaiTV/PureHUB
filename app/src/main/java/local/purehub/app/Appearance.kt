@@ -2,26 +2,35 @@ package local.purehub.app
 
 import kotlinx.serialization.Serializable
 
-enum class RingTone(val label: String, val light: Long, val dark: Long) {
-    Lime("Лайм", 0xFF44C900, 0xFF77FA00),
-    Mint("Мята", 0xFF009B86, 0xFF36E4BF),
-    Sky("Синий", 0xFF1675F8, 0xFF5BA6FF),
-    Violet("Фиолетовый", 0xFF8650EB, 0xFFB28CFF),
-    Pink("Розовый", 0xFFDC4283, 0xFFFF73A9),
-    Orange("Оранжевый", 0xFFF17B19, 0xFFFFAB4A),
-    Coral("Коралл", 0xFFE94B43, 0xFFFF766E)
+enum class RingTone(private val labelText: Words, val light: Long, val dark: Long) {
+    Lime(Words("Лайм","Lime","Limon yeşili"), 0xFF44C900, 0xFF77FA00),
+    Mint(Words("Мята","Mint","Nane"), 0xFF009B86, 0xFF36E4BF),
+    Sky(Words("Синий","Blue","Mavi"), 0xFF1675F8, 0xFF5BA6FF),
+    Violet(Words("Фиолетовый","Violet","Mor"), 0xFF8650EB, 0xFFB28CFF),
+    Pink(Words("Розовый","Pink","Pembe"), 0xFFDC4283, 0xFFFF73A9),
+    Orange(Words("Оранжевый","Orange","Turuncu"), 0xFFF17B19, 0xFFFFAB4A),
+    Coral(Words("Коралл","Coral","Mercan"), 0xFFE94B43, 0xFFFF766E);
+
+    val label get()=labelText.value
 }
 
-enum class Symbol(val label: String) {
-    Default("По умолчанию"), Sprout("Росток"), Sun("Солнце"), Star("Звезда"),
-    Heart("Сердце"), Bolt("Молния"), Gem("Кристалл"), Crown("Корона"),
-    Watch("Часы"), Cup("Кубок"), Moon("Луна"), Drop("Капля")
+enum class Symbol(private val labelText: Words) {
+    Default(Words("По умолчанию","Default","Varsayılan")), Sprout(Words("Росток","Sprout","Filiz")), Sun(Words("Солнце","Sun","Güneş")), Star(Words("Звезда","Star","Yıldız")),
+    Heart(Words("Сердце","Heart","Kalp")), Bolt(Words("Молния","Lightning","Şimşek")), Gem(Words("Кристалл","Gem","Kristal")), Crown(Words("Корона","Crown","Taç")),
+    Watch(Words("Часы","Watch","Saat")), Cup(Words("Кубок","Trophy","Kupa")), Moon(Words("Луна","Moon","Ay")), Drop(Words("Капля","Drop","Damla"));
+
+    val label get()=labelText.value
 }
-enum class Weight(val label: String, val ratio: Float) {
-    Thin("Тонкое", .023f), Regular("Обычное", .039f), Bold("Толстое", .058f)
+enum class Weight(private val labelText: Words, val ratio: Float) {
+    Thin(Words("Тонкое","Thin","İnce"), .023f), Regular(Words("Обычное","Regular","Normal"), .039f), Bold(Words("Толстое","Thick","Kalın"), .058f);
+
+    val label get()=labelText.value
 }
-enum class Speed(val label: String, val factor: Float) {
-    Slow("Плавно", .65f), Normal("Обычно", 1f), Fast("Быстро", 1.6f);
+enum class Speed(private val labelText: Words, val factor: Float) {
+    Slow(Words("Плавно","Smooth","Yumuşak"), .65f), Normal(Words("Обычно","Normal","Normal"), 1f), Fast(Words("Быстро","Fast","Hızlı"), 1.6f);
+
+    val label get()=labelText.value
+
     fun duration(ms: Int) = (ms/factor).toInt()
 }
 @Serializable
@@ -39,13 +48,18 @@ fun Prefs.reorder(ids: List<String>): Prefs {
     return copy(habits=habits.map { if (it.active) byId.getValue(order.next()) else it })
 }
 
-enum class WidgetFormat(val label: String, val slots: Int, val ratio: Float) {
-    Tiny("1×1",1,1f), Pair("2×1",1,2f), Square("2×2",3,1f),
-    Ring("2×2 · Кольцо",1,1f), Strip("4×1",1,4f), Wide("4×2",3,2f),
-    Large("4×3",5,4f/3f), Timer("4×2 · Таймер",0,2f);
+enum class WidgetFormat(private val labelText: Words, val slots: Int, val ratio: Float) {
+    Tiny(Words("1×1"),1,1f), Pair(Words("2×1"),1,2f), Square(Words("2×2"),3,1f),
+    Ring(Words("2×2 · Кольцо","2×2 · Ring","2×2 · Halka"),1,1f), Strip(Words("4×1"),1,4f), Wide(Words("4×2"),3,2f),
+    Large(Words("4×3"),5,4f/3f), Timer(Words("4×2 · Таймер","4×2 · Timer","4×2 · Sayaç"),0,2f);
+
+    val label get()=labelText.value
+
     val wide get() = ratio>1f
 }
-enum class WidgetInk(val label: String, val argb: Long) {
-    White("Белый",0xffffffff), Graphite("Графит",0xff10121a), Ice("Голубой",0xffa1d7ff),
-    Mint("Мятный",0xff8bffce), Lemon("Жёлтый",0xffffe889), Rose("Розовый",0xffffb1d2)
+enum class WidgetInk(private val labelText: Words, val argb: Long) {
+    White(Words("Белый","White","Beyaz"),0xffffffff), Graphite(Words("Графит","Graphite","Grafit"),0xff10121a), Ice(Words("Голубой","Sky","Açık mavi"),0xffa1d7ff),
+    Mint(Words("Мятный","Mint green","Nane yeşili"),0xff8bffce), Lemon(Words("Жёлтый","Yellow","Sarı"),0xffffe889), Rose(Words("Розовый","Pink","Pembe"),0xffffb1d2);
+
+    val label get()=labelText.value
 }

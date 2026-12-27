@@ -25,10 +25,10 @@ object PrefsSerializer : Serializer<Prefs> {
     override suspend fun readFrom(input: InputStream): Prefs {
         try {
             return json.decodeFromString<Prefs>(input.readBytes().decodeToString()).also {
-                if (it.version !in 0..1) throw IOException("Несовместимая версия данных")
+                if (it.version !in 0..1) throw IOException(loc("Несовместимая версия данных","Unsupported data version","Desteklenmeyen veri sürümü"))
             }
         } catch (e: SerializationException) {
-            throw CorruptionException("Не удалось прочитать настройки", e)
+            throw CorruptionException(loc("Не удалось прочитать настройки","Could not read settings","Ayarlar okunamadı"), e)
         }
     }
     override suspend fun writeTo(t: Prefs, output: OutputStream) {
@@ -53,6 +53,7 @@ typealias Edit = (Prefs) -> Prefs
 typealias Save = (Edit) -> Unit
 
 class HubApp : Application() {
+    override fun onCreate() { super.onCreate();language=readLanguage() }
     val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     var clock: Clock = Clock.systemUTC()

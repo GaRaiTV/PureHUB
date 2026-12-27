@@ -28,9 +28,13 @@ class StartupTest {
         runBlocking { app.store.updateData { Prefs() } }
         ActivityScenario.launch(MainActivity::class.java).use {
             ui.waitUntil(10000) { ui.onAllNodesWithText("Начать отсчёт").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Начать отсчёт").assertIsNotEnabled()
+            ui.onAllNodesWithText(date.readable(),useUnmergedTree=true).assertCountEquals(0)
+            ui.onNodeWithText("Без алкоголя").performClick()
+            ui.onNodeWithText("Без сигарет").performClick()
             ui.onAllNodesWithText(date.readable(),useUnmergedTree=true).assertCountEquals(2)
             ui.onNodeWithText("Восстановить из файла").assertExists()
-            ui.onNodeWithText("Начать отсчёт").performClick()
+            ui.onNodeWithText("Начать отсчёт").performScrollTo().performClick()
             ui.waitUntil(10000) { ui.onAllNodesWithText("Настройки").fetchSemanticsNodes().isNotEmpty() }
             val state = runBlocking { app.store.data.first() }
             Assert.assertEquals(2,state.active.size)
@@ -38,7 +42,7 @@ class StartupTest {
             ui.onNodeWithText("Настройки").performClick()
             // Scroll to the end, beyond the floating navigation overlay.
             ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-            ui.onNodeWithText("Сохранить копию").assertIsDisplayed().performClick()
+            ui.onNodeWithText("Сохранить копию").performScrollTo().assertIsDisplayed().performClick()
             ui.onNodeWithText("Сохранить копию?").assertIsDisplayed()
             ui.onNodeWithText("Отмена").performClick()
             ui.onNodeWithText("Политика конфиденциальности").performScrollTo().performClick()
@@ -235,8 +239,10 @@ class StartupTest {
                     render(name,v,v.width,v.height)
                 }
             }
-            ui.waitUntil(10000) { ui.onAllNodesWithText("Инфо").fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText("Инфо").performClick()
+            ui.waitUntil(10000) { ui.onAllNodesWithText("Настройки").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Инфо").assertDoesNotExist()
+            ui.onNodeWithText("Настройки").performClick()
+            ui.onNodeWithText("О приложении").performScrollTo().performClick()
             ui.onNodeWithText("Версия "+BuildConfig.VERSION_NAME).assertIsDisplayed()
             ui.onNodeWithText("Сборка "+BuildConfig.VERSION_CODE).assertIsDisplayed()
             ui.onNodeWithText(BuildConfig.BUILD_DAY).assertIsDisplayed()
@@ -247,10 +253,13 @@ class StartupTest {
             ui.onNodeWithText("Обратная связь").performClick()
             val email=org.robolectric.Shadows.shadowOf(app).nextStartedActivity
             Assert.assertTrue(email.dataString!!.startsWith("mailto:"+CONTACT))
-            ui.onNodeWithText("Настройки").performClick()
-            ui.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            ui.onNodeWithContentDescription("Назад").performClick()
             ui.onNodeWithText("Виджеты").performScrollTo().performClick()
-            ui.onNodeWithText("Закрыть").performClick()
+            WidgetFormat.entries.forEach { ui.onNodeWithText(it.caption).assertExists() }
+            snap("widget-gallery")
+            ui.onNodeWithText("Обратный таймер").performScrollTo()
+            snap("widget-gallery-end")
+            ui.onNodeWithContentDescription("Назад").performClick()
             ui.onNodeWithText("Политика конфиденциальности").performScrollTo()
             snap("settings-scroll")
             // Exercise the hardware display-list path used by the translucent dock.
@@ -378,6 +387,7 @@ class StartupTest {
             ui.onNodeWithText("Главная").performClick()
             for (name in listOf("Без кофе","Ежедневная прогулка")) {
                 ui.onNodeWithContentDescription("Новый счётчик").performClick()
+                ui.onNodeWithText("Своя привычка").performScrollTo().performClick()
                 ui.onNode(hasSetTextAction()).performTextInput(name)
                 ui.onNodeWithText("Сохранить").performScrollTo().performClick()
                 ui.waitUntil(10000) { stored().active.any { it.name==name } }
@@ -821,5 +831,158 @@ class StartupTest {
                 ui.waitUntil(7000) { runBlocking { app.store.data.first().active.single().journal.saving==null } }
             }
         } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    private fun snapshot(screen:ActivityScenario<MainActivity>,name:String) {
+        ui.waitForIdle()
+        screen.onActivity { val v=it.window.decorView;render(name,v,v.width,v.height) }
+    }
+    private fun awaitText(name:String) {
+        ui.waitUntil(12000) { ui.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun buildNinePickerSettingsAndNotifications() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val now=Instant.parse("2026-12-27T12:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking { app.store.updateData { Prefs() } }
+        fun state()=runBlocking { app.store.data.first() }
+        fun tap(text:String) { ui.onNodeWithText(text).performClick() }
+        fun back() { ui.onNodeWithContentDescription("Назад").performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Выбери привычки")
+            snapshot(screen,"first-choice")
+            tap("Своя привычка")
+            ui.onNode(hasSetTextAction()).performTextInput("Ходьба")
+            ui.onNodeWithText("Начать отсчёт").performScrollTo().performClick()
+            awaitText("Настройки")
+            Assert.assertEquals("Ходьба",state().active.single().label)
+            tap("Настройки")
+            snapshot(screen,"preferences")
+            tap("Счётчики · 1 из 5")
+            snapshot(screen,"manager")
+            back()
+            tap("Уведомления")
+            snapshot(screen,"alerts")
+            tap("Привычки")
+            tap("Ходьба")
+            tap("Напоминание")
+            ui.waitUntil(8000) { state().active.single().alerts.reminder }
+            tap("Понедельник")
+            ui.waitUntil(8000) { 1 !in state().active.single().alerts.weekdays }
+            snapshot(screen,"individual")
+            back();back()
+            tap("Поздравления")
+            tap("Получать поздравления")
+            ui.waitUntil(8000) { state().awards }
+            tap("Ходьба")
+            tap("7 дней")
+            ui.waitUntil(8000) { 1 in state().active.single().alerts.disabled }
+            snapshot(screen,"congratulations")
+            back();back()
+            tap("Ежедневная сводка")
+            tap("Включить сводку")
+            ui.waitUntil(8000) { state().daily }
+            tap("Ходьба")
+            ui.waitUntil(8000) { state().summary.isEmpty() }
+            back();back()
+            ui.onNodeWithText("Ежедневная копия").performScrollTo().performClick()
+            tap("Отмена")
+            Assert.assertFalse(app.devicePrefs.contains("auto-folder"))
+            ui.onNodeWithText("Поддержать автора").performScrollTo().performClick()
+            ui.onNodeWithText("BNB Smart Chain").assertExists()
+            ui.onNodeWithText("Написать автору").assertExists()
+            ui.onNodeWithText("0x8af434C1d2483b71D53b63a5190B350fc3690F85").assertExists()
+            tap("Копировать адрес")
+            val clip=app.getSystemService(android.content.ClipboardManager::class.java)
+            Assert.assertEquals(TIP_ADDRESS,clip.primaryClip!!.getItemAt(0).text.toString())
+            tap("Закрыть")
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun buildNineStatisticsAndSharing() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-27T12:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        val h=Habit("smoke",true,now.epochSecond-310*DAY,
+            journal=Journal(Saving(25000,MoneyUnit.RUB),100))
+            .restart(now.minusSeconds(154*DAY),now,"Личная запись")
+            .restart(now.minusSeconds(58*DAY+3600),now,"")
+        runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id).update(h) } }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Награды")
+            ui.onNodeWithText("Награды").performClick()
+            ui.onNodeWithText("Статистика").performScrollTo().performClick()
+            awaitText("Успешные дни")
+            snapshot(screen,"stats")
+            ui.onAllNodesWithText("Экономия")[0].performClick()
+            snapshot(screen,"savings-graph")
+            ui.onNodeWithText("Поделиться достижением").performScrollTo().performClick()
+            awaitText("Карточка достижения")
+            snapshot(screen,"sharing")
+            ui.onNodeWithText("9:16").performClick()
+            ui.onNodeWithText("Показать привычку").performClick()
+            snapshot(screen,"story")
+            ui.onNodeWithText("Поделиться").performScrollTo().performClick()
+            ui.waitUntil(9000) { org.robolectric.Shadows.shadowOf(app).peekNextStartedActivity()!=null }
+            val chooser=org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+            Assert.assertEquals(android.content.Intent.ACTION_CHOOSER,chooser.action)
+            val send=chooser.getParcelableExtra(android.content.Intent.EXTRA_INTENT,android.content.Intent::class.java)!!
+            Assert.assertEquals("image/png",send.type)
+            Assert.assertEquals("content",send.clipData!!.getItemAt(0).uri.scheme)
+            Assert.assertTrue(send.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            for(size in ShareSize.entries) {
+                val bitmap=renderCard(app,h,now,size,true)
+                Assert.assertEquals(1080,bitmap.width)
+                Assert.assertEquals(size.height,bitmap.height)
+                val folder=java.io.File(System.getProperty("purehub.screens") ?: "build/play-screens")
+                folder.mkdirs()
+                folder.resolve("card-${size.name}.png").outputStream().use {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+                }
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun buildNineLanguagesAndLock() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-27T11:00:00Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking { app.store.updateData { demo(now).copy(selected="smoke") } }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                awaitText("Настройки")
+                ui.onNodeWithText("Настройки").performClick()
+                ui.onNodeWithText("Язык").performClick()
+                ui.onNodeWithText("English").performClick()
+                awaitText("Language")
+                ui.onNodeWithText("Home").performClick()
+                ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("Smoke-free, 58",substring=true).fetchSemanticsNodes().isNotEmpty() }
+                snapshot(screen,"english")
+                ui.onNodeWithText("Settings").performClick()
+                ui.onNodeWithText("Language").performClick()
+                ui.onNodeWithText("Türkçe").performClick()
+                awaitText("Dil")
+                ui.onNodeWithText("Ana sayfa").performClick()
+                ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("Sigarasız, 58",substring=true).fetchSemanticsNodes().isNotEmpty() }
+                snapshot(screen,"turkish")
+            }
+            app.devicePrefs.edit().putBoolean("lock",true).apply()
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                awaitText("Kilidi aç")
+                ui.onNodeWithContentDescription("Sigarasız",substring=true).assertDoesNotExist()
+                screen.onActivity {
+                    Assert.assertTrue(it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE!=0)
+                }
+            }
+        } finally { app.devicePrefs.edit().remove("language").remove("lock").apply(); language=Language.RU }
     }
 }

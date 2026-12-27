@@ -1,0 +1,23 @@
+# PureHUB gizlilik politikası
+
+PureHUB çevrimdışı çalışan kişisel bir alışkanlık günlüğüdür. Hesap, reklam, analiz veya internet izni yoktur. Kayıtların geliştiriciye gönderilmez.
+
+## Cihazında
+
+Alışkanlıklar, adlar, birimler, tarihler, saat dilimleri, hedefler, seriler, sıfırlama nedenleri, notlar, harcamalar, para birimi, zamanlayıcı ve ayarların uygulamanın özel alanında tutulur. PureHUB yalnızca kendi gönderdiği son 100 bildirimi saklar. Bunları bildirim geçmişinden temizleyebilirsin. Başka uygulamaların bildirimlerini okumaz. Widget fotoğrafı özgün üst verileri olmadan kırpılıp küçültülerek kaydedilir.
+
+İsteğe bağlı giriş kilidi için Android biyometriyi veya cihaz şifresini doğrular. PureHUB yalnızca sonucu alır. Parmak izin veya şifren uygulamaya verilmez. Kilit uygulama arayüzünü korur. Widget’lar, bildirimler, dışa aktarılan kartlar ve yedekler dışarıdan görülebilir. Bildirimleri kapatabilir, widget’ları kaldırabilir ve kilit ekranı ayarlarını değiştirebilirsin.
+
+## Yedekler ve silme
+
+Elle alınan ve isteğe bağlı günlük yedekler seçtiğin konuma şifrelenmemiş JSON olarak yazılır. Dosyada sayaçlar, tarihler, seriler, notlar, sıfırlama nedenleri, tutarlar, hedefler, hatırlatma ayarları ve zamanlayıcı bulunur. Bildirim geçmişi, widget ayarları ve fotoğrafları, kilit ayarı, uygulama dili ve klasör izni dahil edilmez. Bulut klasörünü sağlayıcı eşitleyebilir. Günlük yedeklemeyi kapatmak klasör iznini kaldırır. Eski dosyaları kendin silmelisin. Geri yükleme, onaydan sonra mevcut kayıt ve ayarları değiştirir.
+
+Bir sayacı kapatmak geçmişi korur. Takvimden notları düzenleyebilir veya silebilir, son sıfırlamayı geri alabilir ve özel sayacı silebilirsin. Tüm yerel kayıtları silmek için uygulama verilerini temizle veya uygulamayı kaldır. Başka yerdeki kopyalar kalır.
+
+## Paylaşım
+
+Başarı kartında gün sayısı, başlangıç tarihi, ilerleme halkası ve isteğe bağlı alışkanlık adı görünür. Paylaşırken Android menüsünden seçtiğin uygulama için geçici bir PNG oluşturulur. Notlar, harcamalar ve sıfırlama nedenleri eklenmez. Sonraki dışa aktarma sırasında bir günden eski önbellek kartları silinir.
+
+Destek düğmesi isteğinle geliştiricinin adresini panoya kopyalar. Uygulama cüzdan bilgilerini istemez ve ödeme işlemi yapmaz. Tüm özellikler ücretsizdir. GitHub ve e-posta bağlantıları harici uygulamalarda açılır. Geri bildirim göndermek senin seçimin. Sayaç verileri otomatik olarak eklenmez.
+
+İletişim tr.ardaturan@gmail.com

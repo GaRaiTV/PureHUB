@@ -52,7 +52,7 @@ internal fun ringLabels(habit: Habit, reading: Reading, look: WidgetLook, fontSc
         val paint=TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             typeface=if(bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             color=look.text.argb.toInt()
-            textLocale=ru
+            textLocale=appLocale
             textSize=ideal*fontScale.coerceIn(.7f,1.5f)
         }
         while(true) {
@@ -97,24 +97,24 @@ private fun Context.ringImage(habit: Habit, reading: Reading, look: WidgetLook):
 }
 
 private fun RemoteViews.timerContent(timer: Countdown?, now: Instant, look: WidgetLook) {
-    val title=timer?.title ?: "Таймер"
+    val title=timer?.title ?: loc("Таймер","Timer","Zamanlayıcı")
     val percent=timer?.let { "${(it.fraction(now)*100).toInt()}%" } ?: "—"
     val description=when {
-        timer==null -> "Нажми, чтобы создать таймер"
-        timer.end<=now.epochSecond -> "Завершён"
+        timer==null -> loc("Нажми, чтобы создать таймер","Tap to create a timer","Zamanlayıcı oluşturmak için dokun")
+        timer.end<=now.epochSecond -> loc("Завершён","Finished","Tamamlandı")
         else -> {
             val left=if(timer.begin>now.epochSecond) timer.begin-now.epochSecond else timer.remaining(now)
             val time=when {
-                left>=DAY -> "${left/DAY} д. ${left%DAY/3600} ч."
-                left>=3600 -> "${left/3600} ч. ${left%3600/60} мин."
-                else -> "${(left+59)/60} мин."
+                left>=DAY -> loc("${left/DAY} д. ${left%DAY/3600} ч.","${left/DAY} d ${left%DAY/3600} h","${left/DAY} gün ${left%DAY/3600} sa")
+                left>=3600 -> loc("${left/3600} ч. ${left%3600/60} мин.","${left/3600} h ${left%3600/60} min","${left/3600} sa ${left%3600/60} dk")
+                else -> loc("${(left+59)/60} мин.","${(left+59)/60} min","${(left+59)/60} dk")
             }
             "${timer.status(now)} · $time"
         }
     }
     val date=timer?.let {
-        "Финиш "+Instant.ofEpochSecond(it.end).atZone(ZoneId.of(it.zone))
-            .format(DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm",ru))
+        loc("Финиш ","Finish ","Bitiş ")+Instant.ofEpochSecond(it.end).atZone(ZoneId.of(it.zone))
+            .format(DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm",appLocale))
     }.orEmpty()
     write(R.id.name1,title,look)
     write(R.id.days1,percent,look,true)

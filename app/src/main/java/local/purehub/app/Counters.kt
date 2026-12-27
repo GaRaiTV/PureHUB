@@ -104,7 +104,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                     }
                 } else Spacer(Modifier.height(14.dp))
                 ScalePicker(habit,save)
-                Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Изменить дату и время") {
+                Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = loc("Изменить дату и время","Change date and time","Tarih ve saati değiştir")) {
                     tap(); edit(habit.id)
                 }.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Mark.Calendar, 23.dp)
@@ -132,7 +132,7 @@ private fun ScalePicker(h: Habit,save: Save) {
         .selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
         Scale.entries.forEach { scale ->
             val chosen=scale==h.scale
-            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(LocalAppearance.current.speed.duration(190)),label="Единица")
+            val bg by animateColorAsState(if(chosen) accent else Color.Transparent,tween(LocalAppearance.current.speed.duration(190)),label=loc("Единица","Unit","Birim"))
             BoxWithConstraints(Modifier.weight(1f).heightIn(min=36.dp).clip(CircleShape)
                 .background(bg).selectable(chosen,role=Role.RadioButton) {
                     if(!chosen) {
@@ -231,11 +231,11 @@ private fun Motivation(h: Habit, now: Instant) {
             verticalAlignment=Alignment.CenterVertically) {
             Glyph(Mark.Sun,32.dp)
             Spacer(Modifier.width(12.dp))
-            Crossfade(notes[index],modifier=Modifier.weight(1f),animationSpec=tween(LocalAppearance.current.speed.duration(230)),label="Фраза дня") { line ->
+            Crossfade(notes[index],modifier=Modifier.weight(1f),animationSpec=tween(LocalAppearance.current.speed.duration(230)),label=loc("Фраза дня","Daily inspiration","Günün sözü")) { line ->
                 Text(line,fontSize=16.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
             }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.semantics { contentDescription="Следующая фраза" }) { Glyph(Mark.Refresh,18.dp,secondary) }
+            Box(Modifier.semantics { contentDescription=loc("Следующая фраза","Next message","Sonraki söz") }) { Glyph(Mark.Refresh,18.dp,secondary) }
         }
     }
 }
@@ -256,7 +256,7 @@ private fun GoalLine(habit: Habit, progress: Progress, arrow: Boolean) {
 }
 
 @Composable
-fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, calendar:(String)->Unit) {
+fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, more:(Extra,String)->Unit, calendar:(String)->Unit) {
     val now = liveTime(clock, true)
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
     val progress = habit.progress(now)
@@ -264,7 +264,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, cale
     var menu by remember { mutableStateOf(false) }
     val tap = pulse()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
-        Heading("Награды")
+        Heading(loc("Награды","Awards","Ödüller"))
         Box {
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(plate)
                 .clickable(role = Role.Button) { tap(); menu = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
@@ -291,12 +291,18 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, save:Save, cale
                 Spacer(Modifier.width(12.dp))
                 Text("${progress.percent}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
-            Text("$days из ${progress.total} " + plural(progress.total, "дня", "дней", "дней"), color = secondary, fontSize = 15.sp,
+            Text(loc("$days из ${progress.total} ","$days of ${progress.total} ","$days / ${progress.total} ") + plural(progress.total, loc("дня","days","gün"), loc("дней","days","gün"), loc("дней","days","gün")), color = secondary, fontSize = 15.sp,
                 modifier = Modifier.padding(start = 16.dp, bottom = 14.dp))
         }
-        Text("Полученные награды", fontWeight = FontWeight.Bold, fontSize = 22.sp,
+        Spacer(Modifier.height(10.dp))
+        Panel {
+            Option(Mark.Chart,loc("Статистика","Statistics","İstatistikler"),action={more(Extra.Statistics,habit.id)})
+            Rule()
+            Option(Mark.Share,loc("Поделиться достижением","Share achievement","Başarıyı paylaş"),action={more(Extra.Share,habit.id)})
+        }
+        Text(loc("Полученные награды","Earned awards","Kazanılan ödüller"), fontWeight = FontWeight.Bold, fontSize = 22.sp,
             lineHeight = 27.sp, modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 12.dp).semantics { heading() })
-        if (progress.earned.isEmpty()) Text("Первая награда откроется через 24 часа после старта.",
+        if (progress.earned.isEmpty()) Text(loc("Первая награда откроется через 24 часа после старта.","Your first award unlocks 24 hours after you start.","İlk ödül başlangıçtan 24 saat sonra açılır."),
             color = secondary, modifier = Modifier.padding(8.dp))
         val columns = if (LocalDensity.current.fontScale > 1.5f) 1 else 2
         progress.earned.chunked(columns).forEach { goals ->

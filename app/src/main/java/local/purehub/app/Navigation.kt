@@ -51,7 +51,7 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, content: @Composable
         }
     }
     val speed = LocalAppearance.current.speed
-    val lift by animateFloatAsState(if (scrolling) 1f else 0f, tween(speed.duration(if (scrolling) 150 else 420)), label="Облако")
+    val lift by animateFloatAsState(if (scrolling) 1f else 0f, tween(speed.duration(if (scrolling) 150 else 420)), label=loc("Облако","Cloud","Bulut"))
     val blur = with(LocalDensity.current) { 12.dp.toPx() }
     val effect = remember(blur) { if (Build.VERSION.SDK_INT >= 31) BlurEffect(blur,blur,TileMode.Clamp) else null }
     Box(Modifier.fillMaxSize()) {
@@ -93,7 +93,7 @@ fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false) {
     val prefs = LocalAppearance.current
     val opacity = 1f - prefs.transparency.coerceIn(0,100)/100f
     val gradient = minOf(.11f,opacity,1f-opacity)
-    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(.79f, 390f*prefs.speed.factor*prefs.speed.factor), label="Вкладка")
+    val position by animateFloatAsState(selected.ordinal.toFloat(), spring(.79f, 390f*prefs.speed.factor*prefs.speed.factor), label=loc("Вкладка","Tab","Sekme"))
     val dark = ink.luminance() > .5f
     val shape = CircleShape
     val base = if (LocalAmoled.current) Color.Black else if (dark) Color(0xFF292930) else Color(0xFFF6F7FB)

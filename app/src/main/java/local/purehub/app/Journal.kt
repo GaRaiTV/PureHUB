@@ -16,7 +16,7 @@ enum class MoneyUnit(val symbol: String) { RUB("₽"), USD("$"), EUR("€"), TRY
 @Serializable
 data class Saving(val minor: Long, val unit: MoneyUnit) {
     fun amount(days: Long): String {
-        val fmt=NumberFormat.getNumberInstance(ru)
+        val fmt=NumberFormat.getNumberInstance(appLocale)
         val total=BigDecimal.valueOf(minor,2).multiply(BigDecimal.valueOf(days))
         fmt.maximumFractionDigits=2
         fmt.minimumFractionDigits=if (total.stripTrailingZeros().scale()>0) 2 else 0

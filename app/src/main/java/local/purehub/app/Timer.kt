@@ -44,7 +44,7 @@ fun TimerScreen(timer: Countdown?,clock: Clock,save: Save) {
     val percent=(timer.fraction(now)*1000).toInt()
     val percentLabel=if (percent%10==0) "${percent/10}%" else "${percent/10},${percent%10}%"
     val zone=ZoneId.of(timer.zone)
-    val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",ru) }
+    val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale) }
     val app=LocalContext.current.applicationContext as HubApp
     LaunchedEffect(finished,timer) { if(finished && timer.notify && !timer.notified) app.commit() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace),
@@ -68,31 +68,31 @@ fun TimerScreen(timer: Countdown?,clock: Clock,save: Save) {
         Panel {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Прошло",Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                    Text(loc("Прошло","Elapsed","Geçen"),Modifier.weight(1f),fontWeight=FontWeight.Medium)
                     Text(percentLabel,color=accent,fontWeight=FontWeight.Bold,fontSize=22.sp)
                 }
                 LinearProgressIndicator(progress={ timer.fraction(now).toFloat() },
                     modifier=Modifier.fillMaxWidth().padding(vertical=9.dp).height(8.dp),color=accent,trackColor=track)
                 val days=timer.length / DAY
-                Text(if (timer.length%DAY==0L) "${timer.passed(now)/DAY} из ${daysText(days)}"
-                    else "Всего ${daysText(days)} · ${hms(timer.length)}", color=secondary,fontSize=15.sp)
+                Text(if (timer.length%DAY==0L) loc("${timer.passed(now)/DAY} из ${daysText(days)}","${timer.passed(now)/DAY} of ${daysText(days)}","${timer.passed(now)/DAY} / ${daysText(days)}")
+                    else loc("Всего ${daysText(days)} · ${hms(timer.length)}","Total ${daysText(days)} · ${hms(timer.length)}","Toplam ${daysText(days)} · ${hms(timer.length)}"), color=secondary,fontSize=15.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
         Panel {
-            Option(Mark.Calendar,"Старт",Instant.ofEpochSecond(timer.begin).atZone(zone).format(fmt))
+            Option(Mark.Calendar,loc("Старт","Start","Başlangıç"),Instant.ofEpochSecond(timer.begin).atZone(zone).format(fmt))
             Rule()
-            Option(Mark.Timer,"Финиш",Instant.ofEpochSecond(timer.end).atZone(zone).format(fmt))
+            Option(Mark.Timer,loc("Финиш","Finish","Bitiş"),Instant.ofEpochSecond(timer.end).atZone(zone).format(fmt))
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick={editing=true}) { Text("Изменить таймер") }
-            TextButton(onClick={deleting=true}) { Text("Удалить",color=MaterialTheme.colorScheme.error) }
+            TextButton(onClick={editing=true}) { Text(loc("Изменить таймер","Edit timer","Zamanlayıcıyı düzenle")) }
+            TextButton(onClick={deleting=true}) { Text(loc("Удалить","Delete","Sil"),color=MaterialTheme.colorScheme.error) }
         }
     }
-    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text("Удалить таймер?")},
-        text={Text("Настройки таймера «${timer.title}» будут удалены. Счётчики привычек сохранятся.")},
-        confirmButton={TextButton(onClick={ deleting=false; save { it.copy(countdown=null) } }) { Text("Удалить") }},
-        dismissButton={TextButton(onClick={deleting=false}) { Text("Отмена") }})
+    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text(loc("Удалить таймер?","Delete timer?","Zamanlayıcı silinsin mi?"))},
+        text={Text(loc("Настройки таймера «${timer.title}» будут удалены. Счётчики привычек сохранятся.","Settings for “${timer.title}” will be deleted. Habit counters will be kept.","“${timer.title}” ayarları silinecek. Alışkanlık sayaçları korunacak."))},
+        confirmButton={TextButton(onClick={ deleting=false; save { it.copy(countdown=null) } }) { Text(loc("Удалить","Delete","Sil")) }},
+        dismissButton={TextButton(onClick={deleting=false}) { Text(loc("Отмена","Cancel","İptal")) }})
 }
 
 @Composable
@@ -102,14 +102,14 @@ private fun DateInput(title: String, value: ZonedDateTime, change: (ZonedDateTim
     val date=value.toLocalDate()
     Section(title)
     Panel {
-        Option(Mark.Calendar,"Дата",date.readable(),action={
+        Option(Mark.Calendar,loc("Дата","Date","Tarih"),date.readable(),action={
             DatePickerDialog(context,style,{ _,y,m,d ->
                 change(LocalDate.of(y,m+1,d).atTime(value.toLocalTime()).atZone(value.zone))
             },date.year,date.monthValue-1,date.dayOfMonth).show()
         })
         Rule()
         val minute=value.toLocalTime().toSecondOfDay()/60
-        Option(Mark.Watch,"Время",minute.clockText(),action={
+        Option(Mark.Watch,loc("Время","Time","Saat"),minute.clockText(),action={
             timeDialog(context,style,minute) { change(date.atTime(it/60,it%60).atZone(value.zone)) }
         })
     }
@@ -129,15 +129,15 @@ private fun TimerForm(previous: Countdown?, clock: Clock, cancel: () -> Unit, st
         denied=!alarm
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
-        Heading(if(previous==null) "Обратный отсчёт" else "Изменить таймер")
+        Heading(if(previous==null) loc("Обратный отсчёт","Countdown","Geri sayım") else loc("Изменить таймер","Edit timer","Zamanlayıcıyı düzenle"))
         OutlinedTextField(title,{ if(it.length<=TITLE_LIMIT) title=it },singleLine=true,
-            label={Text("Событие")},placeholder={Text("Например, отпуск")},modifier=Modifier.fillMaxWidth())
-        DateInput("Старт",Instant.ofEpochSecond(begin).atZone(zone)) { begin=it.toEpochSecond() }
-        DateInput("Финиш",Instant.ofEpochSecond(end).atZone(zone)) { end=it.toEpochSecond() }
-        Text(if(end<=begin) "Финиш должен быть позже старта" else zone.id,
+            label={Text(loc("Событие","Event","Etkinlik"))},placeholder={Text(loc("Например, отпуск","For example, holiday","Örneğin, tatil"))},modifier=Modifier.fillMaxWidth())
+        DateInput(loc("Старт","Start","Başlangıç"),Instant.ofEpochSecond(begin).atZone(zone)) { begin=it.toEpochSecond() }
+        DateInput(loc("Финиш","Finish","Bitiş"),Instant.ofEpochSecond(end).atZone(zone)) { end=it.toEpochSecond() }
+        Text(if(end<=begin) loc("Финиш должен быть позже старта","Finish must be after the start","Bitiş başlangıçtan sonra olmalı") else zone.id,
             modifier=Modifier.padding(8.dp),color=if(end<=begin) MaterialTheme.colorScheme.error else secondary)
         Panel {
-            Option(Mark.Bell,"Уведомить о финише",checked=alarm,toggle={ on ->
+            Option(Mark.Bell,loc("Уведомить о финише","Notify at finish","Bitince bildir"),checked=alarm,toggle={ on ->
                 if (!on) { alarm=false; denied=false }
                 else if(Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -147,11 +147,11 @@ private fun TimerForm(previous: Countdown?, clock: Clock, cancel: () -> Unit, st
         }
         if(denied) TextButton(onClick={
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,"package:${context.packageName}".toUri()))
-        }) { Text("Разрешить уведомления в Android") }
-        Primary(if(previous==null) "Создать таймер" else "Сохранить",end>begin) {
+        }) { Text(loc("Разрешить уведомления в Android","Allow notifications in Android","Android bildirimlerine izin ver")) }
+        Primary(if(previous==null) loc("Создать таймер","Create timer","Zamanlayıcı oluştur") else loc("Сохранить","Save","Kaydet"),end>begin) {
             val done=end<=clock.instant().epochSecond
-            store(Countdown(title.trim().ifEmpty { "Мой таймер" },begin,end,zone.id,alarm,done))
+            store(Countdown(title.trim().ifEmpty { loc("Мой таймер","My timer","Zamanlayıcım") },begin,end,zone.id,alarm,done))
         }
-        if(previous!=null) TextButton(onClick=cancel) { Text("Отмена") }
+        if(previous!=null) TextButton(onClick=cancel) { Text(loc("Отмена","Cancel","İptal")) }
     }
 }
