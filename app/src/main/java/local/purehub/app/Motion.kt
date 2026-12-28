@@ -45,8 +45,8 @@ internal class FlowPill(private val lead:State<Float>, private val tail:State<Fl
 internal fun flowPill(index:Int, count:Int):FlowPill {
     val look=LocalAppearance.current
     val k=look.speed.factor
-    val lead=animateFloatAsState(index.toFloat(),spring(.83f,415f*k*k),label="Leading edge")
-    val tail=animateFloatAsState(index.toFloat(),spring(.82f,148f*k*k),label="Trailing edge")
+    val lead=animateFloatAsState(index.toFloat(),if(look.reducedEffects) snap() else spring(.94f,395f*k*k),label="Leading edge")
+    val tail=animateFloatAsState(index.toFloat(),if(look.reducedEffects) snap() else spring(.92f,175f*k*k),label="Trailing edge")
     return remember(lead,tail,count,look.reducedEffects) { FlowPill(lead,if(look.reducedEffects) lead else tail,count) }
 }
 

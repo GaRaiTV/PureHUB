@@ -69,6 +69,7 @@ private data class CounterInput(
 
 @Composable
 fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () -> Unit, remove: (String) -> Unit, apply: (List<Habit>) -> Unit) {
+    val tap=pulse()
     val first = !prefs.ready
     val context = LocalContext.current
     val style = pickerStyle()
@@ -119,110 +120,114 @@ fun Editor(prefs: Prefs, id: String?, enable: Boolean, clock: Clock, cancel: () 
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(back=leave)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom=10.dp)) {
-            Heading(when { first -> loc("Выбери привычки","Choose habits","Alışkanlıklarını seç"); adding -> loc("Новый счётчик","New counter","Yeni sayaç"); else -> loc("Счётчик","Counter","Sayaç") })
-            if (first) {
-                Text(loc("Выбери одну или несколько привычек. Позже их можно изменить или добавить свои.","Choose one or more habits. You can change them or add your own later.","Bir veya daha fazla alışkanlık seç. Daha sonra değiştirebilir veya yenisini ekleyebilirsin."),
-                    color=secondary,modifier=Modifier.padding(start=5.dp,bottom=14.dp))
-                Panel {
-                    val choices=prefs.habits + Habit(NEW_COUNTER)
-                    choices.forEachIndexed { i,h ->
-                        if(i>0) Rule()
-                        val selected=h.id in chosen
-                        val label=if(h.custom) loc("Своя привычка","Custom habit","Kendi alışkanlığım") else h.label
-                        val change={ chosen=if(selected) chosen-h.id else chosen+h.id }
-                        Row(Modifier.fillMaxWidth().clickable(role=androidx.compose.ui.semantics.Role.Checkbox) { change() }
-                            .heightIn(min=58.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Glyph(if(h.custom) Mark.Plus else h.mark,25.dp,if(selected) accent else ink)
-                            Text(label,Modifier.weight(1f).padding(horizontal=14.dp),fontSize=18.sp)
-                            Checkbox(selected,onCheckedChange=null)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-            if (custom) {
-                OutlinedTextField(name, { if (it.length<=TITLE_LIMIT) name=it },
-                    label={Text(loc("Название","Name","Ad"))}, placeholder={Text(loc("Например, «Без кофе»","For example, No coffee","Örneğin, Kahvesiz"))},
-                    singleLine=true, modifier=Modifier.fillMaxWidth(),
-                    isError=duplicate || (name.isNotEmpty() && !validName(name.trim())),
-                    supportingText={ Text(when {
-                        duplicate -> loc("Такое название уже есть","This name is already in use","Bu ad zaten kullanılıyor")
-                        name.isNotEmpty() && !validName(name.trim()) -> loc("Введи название","Enter a name","Bir ad gir")
-                        else -> "${name.length} / $TITLE_LIMIT"
-                    }) })
-                Spacer(Modifier.height(8.dp))
-            }
-            if(items.isNotEmpty()) Text(if (first) loc("Начало отсчёта — текущее время телефона. Нажми на дату или время, чтобы их изменить.","The default start is your phone’s current time. Tap the date or time to change it.","Başlangıç için telefonundaki saat seçildi. Değiştirmek için tarihe veya saate dokun.")
-                else loc("Дату старта и годовщины считаем в исходном часовом поясе. Полный день — 24 часа.","Start dates and anniversaries follow the original time zone. One day is 24 hours.","Başlangıç ve yıl dönümleri ilk saat dilimine göre hesaplanır. Bir gün 24 saattir."),
-                color = secondary, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
-            items.forEachIndexed { index,h ->
-                key(h.id) {
-                    val input=inputs.getValue(h.id)
-                    fun update(next:CounterInput) { inputs=inputs+(h.id to next) }
-                    val date=input.date
-                    val minute=input.minute
-                    val candidate=input.time(h)
-                    val overlaps=!h.canStartAt(candidate.toEpochSecond())
-                    val invalid=candidate.toLocalDateTime().withSecond(0)!=input.local || overlaps
-                    val preview=values[index].let { if(it.custom && it.name.isBlank())
-                        it.copy(name=loc("Моя привычка","My habit","Alışkanlığım")) else it }
-                    var expand by rememberSaveable { mutableStateOf(false) }
-                    var goal by rememberSaveable { mutableStateOf(false) }
-                    Section(if (h.custom) loc("Начало отсчёта","Start time","Başlangıç") else h.label)
+        FormViewport(actions={ if(!first) EditActions(valid,cancel,apply=submit) }) { space ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=space+10.dp)) {
+                Heading(when { first -> loc("Выбери привычки","Choose habits","Alışkanlıklarını seç"); adding -> loc("Новый счётчик","New counter","Yeni sayaç"); else -> loc("Счётчик","Counter","Sayaç") })
+                if (first) {
+                    Text(loc("Выбери одну или несколько привычек. Позже их можно изменить или добавить свои.","Choose one or more habits. You can change them or add your own later.","Bir veya daha fazla alışkanlık seç. Daha sonra değiştirebilir veya yenisini ekleyebilirsin."),
+                        color=secondary,modifier=Modifier.padding(start=5.dp,bottom=14.dp))
                     Panel {
-                        Option(preview.mark,loc("Значок и кольцо","Icon and ring","Simge ve halka"),input.style.symbol.label,
-                            action={expand=!expand})
-                        if(expand) Column(Modifier.padding(horizontal=10.dp)) {
-                            StyleChoices(preview,clock) { update(input.copy(style=it)) }
-                        }
-                        Rule()
-                        Option(Mark.Calendar, loc("Дата","Date","Tarih"), date.readable(), action = {
-                            DatePickerDialog(context, style, { _, year, month, d ->
-                                update(input.copy(day=LocalDate.of(year, month + 1, d).toEpochDay()))
-                                checked = clock.instant().epochSecond
-                            }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-                        })
-                        Rule()
-                        Option(Mark.Watch, loc("Время","Time","Saat"), minute.clockText(), action = {
-                            timeDialog(context, style, minute) {
-                                update(input.copy(minute=it))
-                                checked = clock.instant().epochSecond
+                        val choices=prefs.habits + Habit(NEW_COUNTER)
+                        choices.forEachIndexed { i,h ->
+                            if(i>0) Rule()
+                            val selected=h.id in chosen
+                            val label=if(h.custom) loc("Своя привычка","Custom habit","Kendi alışkanlığım") else h.label
+                            val change={ tap(); chosen=if(selected) chosen-h.id else chosen+h.id }
+                            Row(Modifier.fillMaxWidth().clickable(role=androidx.compose.ui.semantics.Role.Checkbox) { change() }
+                                .heightIn(min=58.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                                val styled=h.copy(style=inputs.getValue(if(h.id==NEW_COUNTER) newId else h.id).style)
+                                Glyph(if(h.custom && !selected) Mark.Plus else styled.mark,25.dp,if(h.custom && !selected) ink else styled.tint)
+                                Text(label,Modifier.weight(1f).padding(horizontal=14.dp),fontSize=18.sp)
+                                Checkbox(selected,onCheckedChange=null)
                             }
-                        })
-                        Rule()
-                        Option(Mark.Target,loc("Личная цель","Personal goal","Kişisel hedef"),
-                            input.target?.let { daysText(it.toLong()) } ?: loc("Без цели","No goal","Hedef yok"),action={goal=true})
+                        }
                     }
-                    if(goal) GoalEditor(preview,preview.fullDays(clock.instant()),{goal=false}) {
-                        update(input.copy(target=it))
-                        goal=false
-                    }
-                    val message = when {
-                        overlaps -> loc("Дата раньше последнего срыва. Исправить его можно в календаре.","This date precedes the last reset. You can undo it in the calendar.","Bu tarih son sıfırlamadan önce. Takvimden sıfırlamayı geri alabilirsin.")
-                        invalid -> loc("В этом часовом поясе такого времени нет. Выбери другое.","This time does not exist in this time zone. Pick another.","Bu saat diliminde böyle bir saat yok. Başka bir saat seç.")
-                        candidate.toEpochSecond() > checked -> loc("Старт в будущем. Выбери прошедшую дату и время.","Start time is in the future. Pick a past date and time.","Başlangıç gelecekte. Geçmiş bir tarih ve saat seç.")
-                        else -> null
-                    }
-                    Text(message ?: input.zoneName, color = if (message != null) MaterialTheme.colorScheme.error else secondary,
-                        fontSize = 14.sp, modifier = Modifier.padding(start = 7.dp, top = 6.dp))
+                    Spacer(Modifier.height(14.dp))
                 }
+                if (custom) {
+                    val edited=values.first { it.custom }
+                    OutlinedTextField(name, { if (it.length<=TITLE_LIMIT) name=it },
+                        leadingIcon={ Glyph(edited.mark,23.dp,edited.tint) },
+                        label={Text(loc("Название","Name","Ad"))}, placeholder={Text(loc("Например, «Без кофе»","For example, No coffee","Örneğin, Kahvesiz"))},
+                        singleLine=true, modifier=Modifier.fillMaxWidth(),
+                        isError=duplicate || (name.isNotEmpty() && !validName(name.trim())),
+                        supportingText={ Text(when {
+                            duplicate -> loc("Такое название уже есть","This name is already in use","Bu ad zaten kullanılıyor")
+                            name.isNotEmpty() && !validName(name.trim()) -> loc("Введи название","Enter a name","Bir ad gir")
+                            else -> "${name.length} / $TITLE_LIMIT"
+                        }) })
+                    Spacer(Modifier.height(8.dp))
+                }
+                if(items.isNotEmpty()) Text(if (first) loc("Начало отсчёта — текущее время телефона. Нажми на дату или время, чтобы их изменить.","The default start is your phone’s current time. Tap the date or time to change it.","Başlangıç için telefonundaki saat seçildi. Değiştirmek için tarihe veya saate dokun.")
+                    else loc("Дату старта и годовщины считаем в исходном часовом поясе. Полный день — 24 часа.","Start dates and anniversaries follow the original time zone. One day is 24 hours.","Başlangıç ve yıl dönümleri ilk saat dilimine göre hesaplanır. Bir gün 24 saattir."),
+                    color = secondary, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                items.forEachIndexed { index,h ->
+                    key(h.id) {
+                        val input=inputs.getValue(h.id)
+                        fun update(next:CounterInput) { inputs=inputs+(h.id to next) }
+                        val date=input.date
+                        val minute=input.minute
+                        val candidate=input.time(h)
+                        val overlaps=!h.canStartAt(candidate.toEpochSecond())
+                        val invalid=candidate.toLocalDateTime().withSecond(0)!=input.local || overlaps
+                        val preview=values[index].let { if(it.custom && it.name.isBlank())
+                            it.copy(name=loc("Моя привычка","My habit","Alışkanlığım")) else it }
+                        var expand by rememberSaveable { mutableStateOf(false) }
+                        var goal by rememberSaveable { mutableStateOf(false) }
+                        Section(if (h.custom) loc("Начало отсчёта","Start time","Başlangıç") else h.label,preview.takeUnless { h.custom })
+                        Panel {
+                            Option(preview.mark,loc("Значок и кольцо","Icon and ring","Simge ve halka"),input.style.symbol.label,iconTint=preview.tint,
+                                action={expand=!expand})
+                            if(expand) Column(Modifier.padding(horizontal=10.dp)) {
+                                StyleChoices(preview,clock) { update(input.copy(style=it)) }
+                            }
+                            Rule()
+                            Option(Mark.Calendar, loc("Дата","Date","Tarih"), date.readable(), action = {
+                                DatePickerDialog(context, style, { _, year, month, d ->
+                                    update(input.copy(day=LocalDate.of(year, month + 1, d).toEpochDay()))
+                                    checked = clock.instant().epochSecond
+                                }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                            })
+                            Rule()
+                            Option(Mark.Watch, loc("Время","Time","Saat"), minute.clockText(), action = {
+                                timeDialog(context, style, minute) {
+                                    update(input.copy(minute=it))
+                                    checked = clock.instant().epochSecond
+                                }
+                            })
+                            Rule()
+                            Option(Mark.Target,loc("Личная цель","Personal goal","Kişisel hedef"),
+                                input.target?.let { daysText(it.toLong()) } ?: loc("Без цели","No goal","Hedef yok"),action={goal=true})
+                        }
+                        if(goal) GoalEditor(preview,preview.fullDays(clock.instant()),{goal=false}) {
+                            update(input.copy(target=it))
+                            goal=false
+                        }
+                        val message = when {
+                            overlaps -> loc("Дата раньше последнего срыва. Исправить его можно в календаре.","This date precedes the last reset. You can undo it in the calendar.","Bu tarih son sıfırlamadan önce. Takvimden sıfırlamayı geri alabilirsin.")
+                            invalid -> loc("В этом часовом поясе такого времени нет. Выбери другое.","This time does not exist in this time zone. Pick another.","Bu saat diliminde böyle bir saat yok. Başka bir saat seç.")
+                            candidate.toEpochSecond() > checked -> loc("Старт в будущем. Выбери прошедшую дату и время.","Start time is in the future. Pick a past date and time.","Başlangıç gelecekte. Geçmiş bir tarih ve saat seç.")
+                            else -> null
+                        }
+                        Text(message ?: input.zoneName, color = if (message != null) MaterialTheme.colorScheme.error else secondary,
+                            fontSize = 14.sp, modifier = Modifier.padding(start = 7.dp, top = 6.dp))
+                    }
+                }
+                if(first) Primary(loc("Начать отсчёт","Start tracking","Takibe başla"),valid,submit)
+                if (custom && !adding && !first) TextButton(onClick={ askRemove=true },modifier=Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(loc("Удалить счётчик","Delete counter","Sayacı sil"),color=MaterialTheme.colorScheme.error)
+                }
+                if (askRemove) AlertDialog(onDismissRequest={ askRemove=false },title={Text(loc("Удалить счётчик?","Delete counter?","Sayaç silinsin mi?"))},
+                    text={ Text(loc("Дата старта, все серии, заметки и прогресс «${items.single().label}» будут удалены. Чтобы оставить данные, выключи счётчик в настройках.","This will delete the start date, streaks, notes and progress for “${items.single().label}”. To keep the data, turn off this counter in Settings.","“${items.single().label}” için başlangıç, seriler, notlar ve ilerleme silinecek. Verileri korumak için ayarlardan sayacı kapat.")) },
+                    confirmButton={ TextButton(onClick={ askRemove=false; remove(requireNotNull(id)) }) { Text(loc("Удалить","Delete","Sil")) } },
+                    dismissButton={ TextButton(onClick={ askRemove=false }) { Text(loc("Отмена","Cancel","İptal")) } })
+                if(first) {
+                    BackupControls(first = true)
+                    LanguageOption()
+                }
+                if (first) Text(loc("Перед удалением приложения сохраните копию в настройках.","Back up your data in Settings before uninstalling.","Uygulamayı kaldırmadan önce ayarlardan yedek al."),
+                    color = secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 6.dp))
             }
-            if(first) Primary(loc("Начать отсчёт","Start tracking","Takibe başla"),valid,submit)
-            if (custom && !adding && !first) TextButton(onClick={ askRemove=true },modifier=Modifier.align(Alignment.CenterHorizontally)) {
-                Text(loc("Удалить счётчик","Delete counter","Sayacı sil"),color=MaterialTheme.colorScheme.error)
-            }
-            if (askRemove) AlertDialog(onDismissRequest={ askRemove=false },title={Text(loc("Удалить счётчик?","Delete counter?","Sayaç silinsin mi?"))},
-                text={ Text(loc("Дата старта, все серии, заметки и прогресс «${items.single().label}» будут удалены. Чтобы оставить данные, выключи счётчик в настройках.","This will delete the start date, streaks, notes and progress for “${items.single().label}”. To keep the data, turn off this counter in Settings.","“${items.single().label}” için başlangıç, seriler, notlar ve ilerleme silinecek. Verileri korumak için ayarlardan sayacı kapat.")) },
-                confirmButton={ TextButton(onClick={ askRemove=false; remove(requireNotNull(id)) }) { Text(loc("Удалить","Delete","Sil")) } },
-                dismissButton={ TextButton(onClick={ askRemove=false }) { Text(loc("Отмена","Cancel","İptal")) } })
-            if(first) {
-                BackupControls(first = true)
-                LanguageOption()
-            }
-            if (first) Text(loc("Перед удалением приложения сохраните копию в настройках.","Back up your data in Settings before uninstalling.","Uygulamayı kaldırmadan önce ayarlardan yedek al."),
-                color = secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(horizontal = 6.dp))
         }
-        if(!first) EditActions(valid,cancel,apply=submit)
     }
 }

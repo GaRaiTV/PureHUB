@@ -23,6 +23,7 @@ import java.time.format.DateTimeFormatter
 
 private val rowIds = intArrayOf(R.id.row1,R.id.row2,R.id.row3,R.id.row4,R.id.row5)
 private val names = intArrayOf(R.id.name1,R.id.name2,R.id.name3,R.id.name4,R.id.name5)
+private val icons = intArrayOf(R.id.habit_icon1,R.id.habit_icon2,R.id.habit_icon3,R.id.habit_icon4,R.id.habit_icon5)
 private val counts = intArrayOf(R.id.days1,R.id.days2,R.id.days3,R.id.days4,R.id.days5)
 private val dates = intArrayOf(R.id.date1,R.id.date2,R.id.date3)
 
@@ -68,7 +69,7 @@ internal fun ringLabels(habit: Habit, reading: Reading, look: WidgetLook, fontSc
         }
     }
     return listOf(
-        label(habit.label,176,41,28f,2),
+        label(habit.label,153,41,28f,2),
         label(reading.count.toString(),225,96,72f*look.number/100f,bold=true),
         label(habit.scale.unit(reading.count),173,38,30f)
     )
@@ -89,7 +90,12 @@ private fun Context.ringImage(habit: Habit, reading: Reading, look: WidgetLook):
     if (reading.fraction>0f) canvas.drawArc(21f,21f,299f,299f,-90f,reading.fraction*360f,false,paint)
     val centers=intArrayOf(91,163,234)
     ringLabels(habit,reading,look,resources.configuration.fontScale).forEachIndexed { i,label ->
-        canvas.withTranslation(160f-label.width/2f,centers[i]-label.height/2f) {
+        if (i==0) {
+            val width=(0 until label.lineCount).maxOf { label.getLineWidth(it) }
+            canvas.drawHabitMark(habit,156f-width/2f,centers[0].toFloat(),25f,paint.color)
+        }
+        val center=if(i==0) 176.5f else 160f
+        canvas.withTranslation(center-label.width/2f,centers[i]-label.height/2f) {
             label.draw(this)
         }
     }
@@ -164,7 +170,10 @@ fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instan
             val unit=unitDays(n)
             val separateUnit=format==WidgetFormat.Square && single
             val date=format==WidgetFormat.Wide
-            if (format!=WidgetFormat.Tiny) write(names[i],h.label,look)
+            if (format!=WidgetFormat.Tiny) {
+                setImageViewBitmap(icons[i],h.artwork(look.text==WidgetInk.Graphite))
+                write(names[i],h.label,look)
+            }
             write(counts[i],if(separateUnit || format==WidgetFormat.Tiny) "$n" else "$n $unit",look,true)
             if (separateUnit) write(R.id.detail,unit,look)
             if (date) write(if(single) R.id.detail else dates[i],h.dateLabel,look)

@@ -50,8 +50,14 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, preview:(Appearance?)->U
     val leave=guardedBack(dirty,back)
     fun change(f:(Appearance)->Appearance) { layout=layout.copy(look=f(layout.look)) }
     TopBar(back=leave)
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom=8.dp)) {
+    FormViewport(actions={
+        EditActions(dirty,back) {
+            val result=layout
+            save { result.applyTo(it) }
+            back()
+        }
+    }) { space ->
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=space+8.dp)) {
             Heading(loc("Персонализация","Personalisation","Kişiselleştirme"))
             if (active.isNotEmpty()) {
                 Section(loc("Счётчики","Counters","Sayaçlar"))
@@ -89,11 +95,6 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, preview:(Appearance?)->U
                     }
                 }
             }
-        }
-        EditActions(dirty,back) {
-            val result=layout
-            save { result.applyTo(it) }
-            back()
         }
     }
 }
@@ -162,7 +163,7 @@ private fun CounterList(active: List<Habit>, edit: (String)->Unit, commit: (List
                 .offset { IntOffset(0,if(held) offset.roundToInt() else 0) }
                 .background(if (held) tint.copy(.16f) else Color.Transparent),
                 verticalAlignment=Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).fillMaxHeight().clickable(role=Role.Button) { edit(id) }
+                Row(Modifier.weight(1f).fillMaxHeight().clickable(role=Role.Button) { tap(); edit(id) }
                     .padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically) {
                     Glyph(h.mark,24.dp,h.tint)
                     Spacer(Modifier.width(14.dp))
@@ -181,7 +182,7 @@ private fun CounterList(active: List<Habit>, edit: (String)->Unit, commit: (List
                             }
                         }.pointerInput(ids,step) {
                             detectVerticalDragGestures(
-                                onDragStart={ dragging=id; offset=0f; tap() },
+                                onDragStart={ dragging=id; offset=0f },
                                 onDragCancel={ dragging=null; order=ids; offset=0f },
                                 onDragEnd={
                                     dragging=null
@@ -205,6 +206,7 @@ private fun CounterList(active: List<Habit>, edit: (String)->Unit, commit: (List
 
 @Composable
 fun StyleChoices(habit:Habit, clock:Clock, change:(CounterStyle)->Unit) {
+    val tap=pulse()
     val style=habit.style
     val sample=remember { clock.instant() }
     Spacer(Modifier.height(10.dp))
@@ -219,6 +221,7 @@ fun StyleChoices(habit:Habit, clock:Clock, change:(CounterStyle)->Unit) {
                         Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
                             .background(if(picked) accent.copy(.14f) else Color.Transparent)
                             .selectable(picked,role=Role.RadioButton) {
+                                tap()
                                 change(style.copy(symbol=if(picked) Symbol.Default else item))
                             }.semantics { contentDescription=item.label },contentAlignment=Alignment.Center) {
                             Glyph(Mark.valueOf(item.name),24.dp,if(picked) accent else ink)
@@ -240,11 +243,12 @@ fun StyleChoices(habit:Habit, clock:Clock, change:(CounterStyle)->Unit) {
 @Composable
 fun <T> ColorChoices(values: List<T>, current: T?, label: (T)->String,
                      color: @Composable (T)->Color, choose: (T)->Unit) {
+    val tap=pulse()
     Row(Modifier.fillMaxWidth().selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
         values.forEach { item ->
             val selected=item==current
             Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
-                .selectable(selected,role=Role.RadioButton) { choose(item) }
+                .selectable(selected,role=Role.RadioButton) { if(!selected) { tap(); choose(item) } }
                 .semantics { contentDescription=label(item) },contentAlignment=Alignment.Center) {
                 Box(Modifier.size(40.dp).then(if (selected) Modifier.border(2.dp,ink,CircleShape) else Modifier)
                     .padding(5.dp).background(color(item),CircleShape).border(.6.dp,ink.copy(.17f),CircleShape))
@@ -255,6 +259,7 @@ fun <T> ColorChoices(values: List<T>, current: T?, label: (T)->String,
 
 @Composable
 fun <T> Segments(values: List<T>, current: T, label: (T)->String, choose: (T)->Unit) {
+    val tap=pulse()
     val flow=flowPill(values.indexOf(current).coerceAtLeast(0),values.size)
     val tint=accent
     Row(Modifier.fillMaxWidth().padding(top=7.dp).panelMaterial(CircleShape).padding(3.dp)
@@ -262,7 +267,7 @@ fun <T> Segments(values: List<T>, current: T, label: (T)->String, choose: (T)->U
         values.forEach { item ->
             val selected=item==current
             Box(Modifier.weight(1f).heightIn(min=42.dp).clip(CircleShape)
-                .selectable(selected,role=Role.RadioButton) { choose(item) },contentAlignment=Alignment.Center) {
+                .selectable(selected,role=Role.RadioButton) { if(!selected) { tap(); choose(item) } },contentAlignment=Alignment.Center) {
                 Text(label(item),fontSize=15.sp,lineHeight=18.sp,textAlign=TextAlign.Center,
                     color=if(selected) MaterialTheme.colorScheme.onPrimary else ink)
             }

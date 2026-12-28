@@ -13,8 +13,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -62,6 +61,7 @@ enum class Mark(val svg: String) {
     Bell("M9 18 H4 Q2 18 4 15 Q6 13 6 9 Q6 3 12 3 Q18 3 18 9 Q18 13 20 15 Q22 18 20 18 Z M9.5 18 Q10 24 14 21 L14.5 18 M12 1 V3"),
     Calendar("M5 4 H19 Q22 4 22 7 V18 Q22 21 19 21 H5 Q2 21 2 18 V7 Q2 4 5 4 Z M2 9 H22 M7 2 V6 M17 2 V6 M7 13 H7.4 M12 13 H12.4 M17 13 H17.4 M7 17 H7.4 M12 17 H12.4"),
     Right("M9 5 L16 12 L9 19"),
+    Check("M4 12 L10 18 L20 6"),
     Down("M5 9 L12 16 L19 9"),
     Sun("M1 20 H23 M5 20 A7 7 0 0 1 19 20 M12 4 V8 M2 11 L4 13 M20 13 L22 11 M6 6 L8 9 M16 9 L18 6"),
     Sprout("M5 22 Q12 16 19 22 M12 19 V13 Q12 4 22 3 Q22 12 12 12 Q2 12 2 5 Q12 5 12 13"),
@@ -92,14 +92,30 @@ val Habit.tint @Composable get() = style.tone.tint
 val badges = listOf(Mark.Sprout, Mark.Sun, Mark.Star, Mark.Medal, Mark.Gem, Mark.Laurels, Mark.Crown)
 
 @Composable
-fun Glyph(mark: Mark, size: Dp = 24.dp, tint: Color = LocalContentColor.current, filled: Boolean = false) {
+fun Glyph(mark: Mark, size: Dp = 24.dp, tint: Color = LocalContentColor.current, filled: Boolean = false, modifier: Modifier = Modifier) {
     val path = remember(mark) { PathParser().parsePathString(mark.svg).toPath() }
-    Canvas(Modifier.size(size)) {
+    Canvas(modifier.size(size)) {
         scale(this.size.width / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
             if (filled) drawPath(path, tint)
             drawPath(path, tint, style = Stroke(if (size > 30.dp) 1.25f else 1.65f,
                 cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
+    }
+}
+
+// The title already names the counter for TalkBack. Keep the icon decorative.
+@Composable
+fun HabitSymbol(h: Habit, size: Dp = 21.dp, gap: Dp = 8.dp) {
+    Glyph(h.mark, size, h.tint, modifier=Modifier.testTag("habit-icon-${h.id}-${h.mark.name}"))
+    Spacer(Modifier.width(gap))
+}
+
+@Composable
+fun HabitTitle(h: Habit, text: String = h.label, color: Color = ink,
+               size: TextUnit = 17.sp, weight: FontWeight = FontWeight.Medium) {
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        HabitSymbol(h)
+        Text(text, color=color, fontSize=size, fontWeight=weight, lineHeight=size*1.23f)
     }
 }
 
@@ -114,22 +130,22 @@ val track @Composable get() = MaterialTheme.colorScheme.outlineVariant
 
 @Composable
 fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appearance: Appearance = Appearance(), content: @Composable () -> Unit) {
-    val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFF368DFF), onPrimary = Color.Black, background = Color.Black,
+    val palette=remember(dark,amoled,appearance.neutral,appearance.tint) {
+        glassColors(appearance,dark,amoled)
+    }
+    val scheme = if (appearance.darkScene(dark)) darkColorScheme(
+        primary = if(appearance.glass) Color(0xFF72B4FF) else Color(0xFF368DFF), onPrimary = Color.Black, background = Color.Black,
         onBackground = Color.White, surface = Color.Black, onSurface = Color.White,
         surfaceVariant = if (amoled) Color.Black else Color(0xFF141416), onSurfaceVariant = Color(0xFFCECED4),
         outlineVariant = Color(0xFF303034), tertiary = Color(0xFF77FA00)
     ) else lightColorScheme(
-        primary = Color(0xFF0468F6), onPrimary = Color.White, background = Color.White,
+        primary = if(appearance.glass) Color(0xFF0056CA) else Color(0xFF0468F6), onPrimary = Color.White, background = Color.White,
         onBackground = Color(0xFF09090B), surface = Color.White, onSurface = Color(0xFF08080A),
-        surfaceVariant = Color(0xFFF6F6F9), onSurfaceVariant = Color(0xFF53535B),
+        surfaceVariant = Color(0xFFF6F6F9), onSurfaceVariant = if(appearance.glass) Color(0xFF383B44) else Color(0xFF53535B),
         outlineVariant = Color(0xFFEBEBEF), tertiary = Color(0xFF44C900)
     )
-    val feedback = LocalHapticFeedback.current
-    val tap = remember(haptic, feedback) {
-        { if (haptic) feedback.performHapticFeedback(HapticFeedbackType.LongPress) }
-    }
-    CompositionLocalProvider(LocalTap provides tap, LocalAppearance provides appearance, LocalAmoled provides amoled) { MaterialTheme(colorScheme = scheme, content = content) }
+    val tap = rememberSoftTap(haptic)
+    CompositionLocalProvider(LocalGlass provides palette, LocalTap provides tap, LocalAppearance provides appearance, LocalAmoled provides amoled) { MaterialTheme(colorScheme = scheme, content = content) }
 }
 
 @Composable
@@ -173,8 +189,13 @@ fun Heading(title: String) = Text(title, fontWeight = FontWeight.Bold, fontSize 
     modifier = Modifier.padding(start = 5.dp, top = 6.dp, bottom = 12.dp).semantics { heading() })
 
 @Composable
-fun Section(title: String) = Text(title, color = secondary, fontSize = 17.sp,
-    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp, top = 15.dp, bottom = 8.dp).semantics { heading() })
+fun Section(title: String, habit: Habit? = null) {
+    Row(Modifier.padding(start=7.dp,top=15.dp,bottom=8.dp).semantics { heading() },
+        verticalAlignment=Alignment.CenterVertically) {
+        if(habit!=null) HabitSymbol(habit)
+        Text(title, color=secondary, fontSize=17.sp, fontWeight=FontWeight.SemiBold)
+    }
+}
 
 enum class Tab(private val labelText: Words, val icon: Mark) {
     Home(Words("Главная","Home","Ana sayfa"), Mark.Home),

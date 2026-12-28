@@ -6,12 +6,18 @@
     <LinearLayout android:orientation="vertical" android:gravity="center"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:paddingHorizontal="6dp" android:paddingVertical="3dp" android:id="@+id/row1">
-        <TextView android:id="@+id/name1" android:text="@string/preview_smoke"
-            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="40"
-            android:gravity="center_horizontal|bottom" android:textColor="#FFFFFF" android:maxLines="1"
-            android:includeFontPadding="false" android:textStyle="normal" android:textSize="15sp"
-            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
-            android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1dp"/>
+        <LinearLayout android:orientation="horizontal" android:gravity="center"
+            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="40">
+            <ImageView android:id="@+id/habit_icon1" android:layout_width="13dp"
+                android:layout_height="match_parent" android:layout_marginEnd="4dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
+            <TextView android:id="@+id/name1" android:text="@string/preview_smoke"
+                android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:gravity="center" android:textColor="#FFFFFF" android:maxLines="1"
+                android:includeFontPadding="false" android:textStyle="normal" android:textSize="15sp"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="5dp"
+                android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1dp"/>
+        </LinearLayout>
         <TextView android:id="@+id/days1" android:text="@string/preview_b_days"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="60"
             android:gravity="center_horizontal|top" android:textColor="#FFFFFF" android:maxLines="1"

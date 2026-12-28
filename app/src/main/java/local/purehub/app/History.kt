@@ -32,7 +32,7 @@ fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open:
                     textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
         } else LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(10.dp),
-            contentPadding=PaddingValues(vertical=10.dp)) {
+            contentPadding=PaddingValues(top=10.dp,bottom=LocalDockOverlay.current+10.dp)) {
             items(p.history) { n ->
                 val id=n.id?.takeIf { target -> if(target==TIMER_ID) p.countdown!=null else p.active.any { it.id==target } }
                 Panel(onClick=if(id!=null) ({open(id)}) else null) {
@@ -43,7 +43,20 @@ fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open:
                             Text(n.title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                             if(id!=null) Glyph(Mark.Right,16.dp,secondary)
                         }
-                        Text(n.body.removePrefix(loc("Новая награда! ","New award! ","Yeni ödül! ")),modifier=Modifier.padding(vertical=7.dp))
+                        val body=n.body.removePrefix(loc("Новая награда! ","New award! ","Yeni ödül! "))
+                        Column(Modifier.padding(vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                            val lines=if(n.id==null) body.lines() else listOf(body)
+                            lines.forEach { line ->
+                                val habit=p.habits.firstOrNull {
+                                    if(n.id==null) line.startsWith(it.label+" — ") else it.id==n.id
+                                }
+                                if(habit==null) Text(line)
+                                else Row(verticalAlignment=Alignment.CenterVertically) {
+                                    HabitSymbol(habit,19.dp)
+                                    Text(line)
+                                }
+                            }
+                        }
                         Text(Instant.ofEpochSecond(n.time).atZone(ZoneId.systemDefault()).format(fmt),
                             color=secondary,fontSize=13.sp)
                     }

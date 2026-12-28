@@ -1,5 +1,7 @@
 package local.purehub.app
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -9,33 +11,77 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
 
-// Static washes sit underneath the whole window, including its system insets.
+// Ink, system icons, floating controls and the canvas must change contrast together.
+internal fun Appearance.darkScene(themeDark:Boolean) =
+    themeDark || (glass && (neutral==Neutral.Black || neutral==Neutral.Graphite))
+
+@Immutable
+internal data class GlassColors(
+    val ground:Color, val upper:Color, val lower:Color, val sheet:Color, val edge:Color
+)
+
+internal fun glassColors(look:Appearance,dark:Boolean,amoled:Boolean):GlassColors {
+    fun palette(bg:Long,top:Long,low:Long,panel:Long,rim:Long) =
+        GlassColors(Color(bg),Color(top),Color(low),Color(panel),Color(rim))
+    val colors=when(look.neutral) {
+        Neutral.White -> if(dark)
+            palette(0xFF191D25,0xFF495362,0xFF2D3542,0xFF4B5260,0xFFE4EDFF)
+            else palette(0xFFFFFFFF,0xFFE1EBF6,0xFFF1F5FD,0xFFFFFFFF,0xFF92A6BE)
+        Neutral.Milk -> if(dark)
+            palette(0xFF211C19,0xFF594634,0xFF43342E,0xFF483931,0xFFFFDDB5)
+            else palette(0xFFFFF8EE,0xFFF6DDBD,0xFFF2E0D5,0xFFFFF9F2,0xFFBD875A)
+        Neutral.Silver -> if(dark)
+            palette(0xFF141E29,0xFF3F566C,0xFF263949,0xFF304357,0xFFACD5FF)
+            else palette(0xFFE2E8EE,0xFFB0C4D9,0xFFC2CEDC,0xFFE2EBF5,0xFF536E90)
+        Neutral.Graphite -> if(dark)
+            palette(0xFF15161A,0xFF393B44,0xFF252831,0xFF30323A,0xFFBCC2D2)
+            else palette(0xFF282A30,0xFF474C58,0xFF343740,0xFF3C404A,0xFFDADEEC)
+        Neutral.Black -> if(dark)
+            palette(0xFF000000,0xFF101114,0xFF07080A,0xFF121316,0xFF9798A3)
+            else palette(0xFF050507,0xFF1C1D22,0xFF111216,0xFF19191D,0xFFA4A4B0)
+        null -> {
+            val base=if(dark) Color(0xff080F1A) else Color(0xffF2F7FF)
+            val tint=Color(if(dark) look.tint.dark else look.tint.light)
+            val second=if(look.tint==RingTone.Mint) RingTone.Sky else RingTone.Mint
+            GlassColors(base,lerp(base,tint,if(dark) .32f else .26f),
+                lerp(base,Color(if(dark) second.dark else second.light),.16f),
+                if(dark) Color(0xff152333) else Color.White,tint)
+        }
+    }
+    return if(!amoled) colors else colors.copy(ground=Color.Black,
+        sheet=lerp(Color.Black,colors.sheet,.59f))
+}
+
+internal val LocalGlass=staticCompositionLocalOf { glassColors(Appearance(),false,false) }
+
+// Keep the canvas full-bleed, including the system gesture area.
 @Composable
 fun Modifier.backdrop():Modifier {
     val look=LocalAppearance.current
-    if (!look.glass || LocalAmoled.current) return this
+    if(!look.glass || LocalAmoled.current) return this
+    val palette=LocalGlass.current
     val dark=ink.luminance()>.5f
-    val neutral=look.neutral
-    val tint=neutral?.let { Color(it.argb) } ?: look.tint.tint
-    val second=if(neutral!=null) Color(0xff84858b) else if (look.tint==RingTone.Mint) RingTone.Sky.tint else RingTone.Mint.tint
+    val spec=tween<Color>(if(look.reducedEffects) 0 else look.speed.duration(240))
+    // Never animate through mid-grey against inverted text.
+    val (base,top,bottom)=key(dark) {
+        Triple(animateColorAsState(palette.ground,spec,label="Canvas"),
+            animateColorAsState(palette.upper,spec,label="Upper light"),
+            animateColorAsState(palette.lower,spec,label="Lower light"))
+    }
     return drawWithCache {
-        val base=when {
-            neutral!=null -> if(dark) Color(0xFF0F0F12) else Color(0xFFEEEEF2)
-            dark -> Color(0xFF080F1A)
-            else -> Color(0xFFF2F7FF)
-        }
-        val tone=if(neutral!=null) lerp(base,tint,if(dark) .46f else .57f) else tint
-        val wash=Brush.linearGradient(listOf(lerp(base,tone,if(dark) .12f else .085f),base,lerp(base,second,.09f)))
+        val main=base.value
+        val upper=top.value
+        val lower=bottom.value
+        val field=Brush.linearGradient(listOf(lerp(main,upper,.25f),main,lerp(main,lower,.49f)))
         val radius=maxOf(size.width,size.height*.52f).coerceAtLeast(1f)
-        val blue=Brush.radialGradient(listOf(tone.copy(if(dark) .27f else .20f),tone.copy(0f)),
-            Offset(size.width*.94f,size.height*.18f),radius*.89f)
-        val dew=Brush.radialGradient(listOf(second.copy(if(dark) .16f else .15f),second.copy(0f)),
-            Offset(size.width*.05f,size.height*.66f),radius*.78f)
-        val dusk=Brush.radialGradient(listOf(tone.copy(.16f),tone.copy(0f)),
-            Offset(size.width*.8f,size.height*1.04f),radius*.66f)
+        fun light(color:Color,x:Float,y:Float,r:Float)=Brush.radialGradient(
+            listOf(color,color.copy(0f)),Offset(size.width*x,size.height*y),radius*r)
+        val sky=light(upper,.95f,.16f,.94f)
+        val dew=light(lower,.04f,.64f,.82f)
+        val dusk=light(lerp(main,upper,.63f),.82f,1.04f,.72f)
         onDrawBehind {
-            drawRect(wash)
-            if (!look.reducedEffects) { drawRect(blue);drawRect(dew);drawRect(dusk) }
+            drawRect(field)
+            if(!look.reducedEffects) { drawRect(sky);drawRect(dew);drawRect(dusk) }
         }
     }
 }
@@ -48,33 +94,37 @@ fun Modifier.panelMaterial(shape:Shape=RoundedCornerShape(18.dp)):Modifier {
 }
 
 @Composable
-fun Modifier.lens(shape:Shape, dock:Boolean=false):Modifier {
+fun Modifier.lens(shape:Shape,dock:Boolean=false,popup:Boolean=false):Modifier {
     val look=LocalAppearance.current
     val dark=ink.luminance()>.5f
     val pure=LocalAmoled.current
     val light=if(look.reducedEffects) 0f else look.shine/100f
-    val base=when {
-        pure -> Color.Black
-        dark && look.neutral!=null -> Color(0xFF17171A)
-        dark -> Color(0xFF172332)
-        else -> Color.White
+    val palette=LocalGlass.current
+    val base=palette.sheet
+    val shade=palette.edge
+    val transparency=if(dock) look.transparency else look.glassTransparency
+    val opacity=1f-transparency.coerceIn(0,100)/100f
+    // Popup windows have no backdrop blur. Keep the list legible over the screen.
+    val alpha=when {
+        popup -> .95f+.05f*opacity
+        dock -> .33f+.65f*opacity
+        look.neutral==Neutral.Milk -> .37f+.63f*opacity
+        else -> .19f+.81f*opacity
     }
-    val opacity=1f-(if(dock) look.transparency else look.glassTransparency).coerceIn(0,100)/100f
-    val alpha=if (dock) .19f+.76f*opacity else .23f+.61f*opacity
-    val shade=look.neutral?.let { Color(it.argb) } ?: look.tint.tint
-    val fill=remember(base,shade,alpha,light,pure,dark) {
+    val fill=remember(base,shade,alpha,light,pure,dark,popup,look.neutral) {
+        val specular=if(pure) .025f else if(dark) .093f else .65f
+        val low=if(look.neutral==Neutral.Silver) .13f else if(dark) .036f else .055f
         Brush.linearGradient(listOf(
-            lerp(base,Color.White,if(pure) 0f else .09f*light).copy((alpha+.12f*light).coerceAtMost(1f)),
+            lerp(base,Color.White,specular*light).copy((alpha+.16f*light).coerceAtMost(1f)),
             base.copy(alpha),
-            lerp(base,shade,if(pure) 0f else .06f).copy(alpha*.86f)))
+            lerp(base,shade,low).copy(if(popup) alpha else alpha*(1f-.14f*light))))
     }
     val rim=remember(shade,light,dark) {
-        val white=Color.White
         Brush.linearGradient(listOf(
-            white.copy(if(dark) .13f+.38f*light else .45f+.55f*light),
-            shade.copy(.14f),white.copy(.08f+light*.23f),shade.copy(.19f)))
+            Color.White.copy(if(dark) .12f+.41f*light else .45f+.55f*light),
+            shade.copy(if(dark) .12f else .23f),Color.White.copy(.08f+light*.24f),shade.copy(.21f)))
     }
-    val shadow=if(!dock && !pure && !look.reducedEffects)
-        shadow(2.dp,shape,clip=false,ambientColor=Color.Black.copy(.06f),spotColor=Color.Black.copy(.07f)) else this
-    return shadow.clip(shape).background(fill).border(1.dp,rim,shape)
+    val surface=if(!dock && !popup && !pure && !look.reducedEffects)
+        shadow(3.dp,shape,clip=false,ambientColor=Color.Black.copy(.07f),spotColor=Color.Black.copy(.09f)) else this
+    return surface.clip(shape).background(fill).border(1.dp,rim,shape)
 }

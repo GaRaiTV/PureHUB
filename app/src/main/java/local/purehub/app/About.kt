@@ -57,7 +57,7 @@ fun About() {
         catch (_: SecurityException) { blocked = fallback }
         return false
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=LocalDockOverlay.current+12.dp)) {
         Heading(loc("О приложении","About","Uygulama hakkında"))
         Column(Modifier.fillMaxWidth().padding(vertical=20.dp), horizontalAlignment=Alignment.CenterHorizontally) {
             Image(icon, null, Modifier.size(98.dp).clip(RoundedCornerShape(23.dp)))
@@ -114,7 +114,7 @@ fun SupportScreen(close:()->Unit) {
     val share=loc("Поделиться реквизитами","Share details","Bilgileri paylaş")
     LaunchedEffect(copied) { if(copied) { delay(2200);copied=false } }
     TopBar(back=close)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=14.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=LocalDockOverlay.current+14.dp),
         horizontalAlignment=Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth()) {
             Heading(loc("На чай","Buy me a tea","Çay ısmarla"))

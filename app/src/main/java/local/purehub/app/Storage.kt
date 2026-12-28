@@ -72,7 +72,9 @@ class HubApp : Application() {
             schedule(result.wake)
             drawWidgets(result.prefs, now)
             if (allowed && result.deliveries.isNotEmpty()) {
-                val published = result.deliveries.filter { post(it) }
+                val published = result.deliveries.filter { event ->
+                    post(event,result.prefs.habits.find { it.id==event.id })
+                }
                 if (published.isNotEmpty()) store.updateData { it.record(published,now) }
             }
             error.value = false

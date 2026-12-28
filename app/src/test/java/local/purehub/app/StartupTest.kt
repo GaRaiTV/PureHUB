@@ -665,7 +665,9 @@ class StartupTest {
                     }
                     continue
                 }
-                for (id in listOf(R.id.name1,R.id.days1,R.id.detail,R.id.date1,R.id.days5,R.id.name5)) {
+                for (id in listOf(R.id.name1,R.id.name2,R.id.name3,R.id.name4,R.id.name5,
+                    R.id.days1,R.id.days2,R.id.days3,R.id.days4,R.id.days5,R.id.detail,
+                    R.id.date1,R.id.date2,R.id.date3)) {
                     val text=view.findViewById<android.widget.TextView>(id) ?: continue
                     val layout=text.layout
                     if(layout==null || layout.lineCount!=1 || layout.getLineEnd(0)!=text.text.length ||
@@ -1067,6 +1069,23 @@ class StartupTest {
         }
     }
 
+    // performScrollTo only understands the scroll container, which now extends
+    // behind the glass. Move a hidden control above the action row before tapping.
+    private fun SemanticsNodeInteraction.aboveActions(): SemanticsNodeInteraction {
+        performScrollTo()
+        val cancel=ui.onNodeWithText("Отмена").fetchSemanticsNode().boundsInRoot
+        val limit=cancel.top-cancel.height*.4f
+        val distance=fetchSemanticsNode().boundsInRoot.bottom-limit
+        if(distance>0f) {
+            ui.onNode(hasScrollAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) {
+                it(0f,distance+cancel.height*.2f)
+            }
+            ui.waitForIdle()
+        }
+        Assert.assertTrue("Control must be clear of the floating buttons",fetchSemanticsNode().boundsInRoot.bottom<=cancel.top)
+        return assertIsDisplayed()
+    }
+
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun buildTenEditGlassInDarkMode() {
@@ -1080,14 +1099,14 @@ class StartupTest {
             ui.onNodeWithText("Настройки").performClick()
             ui.onNodeWithText("Персонализация").performScrollTo().performClick()
             ui.onNodeWithText("Жидкое стекло").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("Фиолетовый").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("Размытие под панелью").performScrollTo().performTouchInput { click(center.copy(x=width*.25f)) }
-            ui.onNodeWithContentDescription("Блики").performScrollTo().performTouchInput { click(center.copy(x=width*.77f)) }
-            ui.onNodeWithText("Упростить эффекты").performScrollTo()
+            ui.onNodeWithContentDescription("Фиолетовый").aboveActions().performClick()
+            ui.onNodeWithContentDescription("Размытие под панелью").aboveActions().performTouchInput { click(center.copy(x=width*.25f)) }
+            ui.onNodeWithContentDescription("Блики").aboveActions().performTouchInput { click(center.copy(x=width*.77f)) }
+            ui.onNodeWithText("Упростить эффекты").aboveActions()
             snapshot(screen,"glass-editor")
             ui.onNodeWithText("Упростить эффекты").performClick()
             ui.onNodeWithContentDescription("Блики").assertDoesNotExist()
-            ui.onNodeWithText("Упростить эффекты").performScrollTo().performClick()
+            ui.onNodeWithText("Упростить эффекты").aboveActions().performClick()
             Assert.assertFalse(look().glass)
             ui.onNodeWithText("Сохранить").performClick()
             ui.waitUntil(7000) { look().glass }
@@ -1141,6 +1160,23 @@ class StartupTest {
             }
             Assert.assertEquals(48f,y[0]-y[1],1.5f)
             Assert.assertEquals(48f,y[1]-y[2],1.5f)
+
+            ui.onNodeWithText("Настройки").performClick()
+            ui.onNodeWithText("Персонализация").performScrollTo().performClick()
+            fun bounds(label:String)=ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val nav=bounds("Настройки")
+            val actions=bounds("Отмена")
+            Assert.assertTrue(actions.bottom<=nav.top)
+            val scroll=ui.onNode(hasScrollAction())
+            val viewport=scroll.fetchSemanticsNode().boundsInRoot
+            Assert.assertTrue("Scroll must extend past the fixed dock",viewport.bottom>nav.bottom)
+            scroll.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f,10000f) }
+            ui.waitForIdle()
+            Assert.assertEquals(nav,bounds("Настройки"))
+            Assert.assertEquals(actions,bounds("Отмена"))
+            val slider=ui.onNodeWithContentDescription("Прозрачность панели").assertIsDisplayed()
+            Assert.assertTrue(slider.fetchSemanticsNode().boundsInRoot.bottom<actions.top)
+            snapshot(screen,"twelve-dock")
         }
     }
 
@@ -1250,15 +1286,15 @@ class StartupTest {
             tap("Настройки")
             tap("Персонализация")
             ui.onNodeWithText("Сохранить").assertIsNotEnabled()
-            ui.onNodeWithContentDescription("Молочный").performScrollTo().performClick()
-            ui.onNodeWithText("Личная цель").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Молочный").aboveActions().performClick()
+            ui.onNodeWithText("Личная цель").aboveActions().performClick()
             snapshot(screen,"eleven-milk")
             tap("Отмена")
             Assert.assertNull(data().appearance.neutral)
             Assert.assertTrue(data().appearance.showGoal)
             tap("Персонализация")
-            ui.onNodeWithContentDescription("Графитовый").performScrollTo().performClick()
-            ui.onNodeWithText("Экономия").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Графитовый").aboveActions().performClick()
+            ui.onNodeWithText("Экономия").aboveActions().performClick()
             tap("Сохранить")
             ui.waitUntil(7000) { data().appearance.neutral==Neutral.Graphite }
             tap("Главная")
@@ -1313,6 +1349,113 @@ class StartupTest {
             tap("Главная")
             tap("Календарь")
             Assert.assertEquals(pos,ui.onNodeWithText("Поделиться достижением").fetchSemanticsNode().boundsInRoot.top,2f)
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun twelveHabitSymbolsAndGlassPreview() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T07:55:46Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        val base=glassDemo(now).copy(selected="smoke",habits=listOf(
+            Habit("alcohol",true,now.epochSecond-650*DAY-28000,style=CounterStyle(RingTone.Mint,symbol=Symbol.Sprout)),
+            Habit("smoke",true,now.epochSecond-60*DAY-28546,style=CounterStyle(RingTone.Orange),
+                journal=Journal(target=90,saving=Saving(20000,MoneyUnit.RUB))),
+            Habit("sugar",true,now.epochSecond-9*DAY,style=CounterStyle(RingTone.Pink))))
+        fun state()=runBlocking { app.store.data.first() }
+        runBlocking { app.store.updateData { base } }
+        fun tap(label:String) { ui.onNodeWithText(label).performClick() }
+        fun icon(name:String)=ui.onNodeWithTag("habit-icon-"+name,useUnmergedTree=true).assertIsDisplayed()
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            icon("smoke-Smoke")
+            snapshot(screen,"twelve-home")
+            tap("Календарь")
+            icon("smoke-Smoke")
+            tap("Без сигарет")
+            ui.onNode(hasText("Без сигарет").and(isSelected())).assertIsDisplayed()
+            icon("alcohol-Sprout")
+            icon("sugar-Cake")
+            tap("Без алкоголя")
+            ui.waitUntil(7000) { state().selected=="alcohol" }
+            ui.waitForIdle()
+            icon("alcohol-Sprout")
+            snapshot(screen,"twelve-calendar")
+            tap("Статистика")
+            icon("alcohol-Sprout")
+            tap("Награды")
+            icon("alcohol-Sprout")
+            tap("Без алкоголя")
+            tap("Без сигарет")
+            ui.waitUntil(7000) { state().selected=="smoke" }
+            snapshot(screen,"twelve-awards")
+            for (tone in Neutral.entries) {
+                val before=state().appearance
+                tap("Настройки")
+                tap("Персонализация")
+                ui.onNodeWithContentDescription(tone.label).aboveActions().performClick()
+                ui.onNodeWithContentDescription(tone.label).assertIsSelected()
+                Assert.assertEquals(before,state().appearance)
+                if(tone==Neutral.Silver) snapshot(screen,"twelve-settings")
+                tap("Сохранить")
+                ui.waitUntil(7000) { state().appearance.neutral==tone }
+                tap("Главная")
+                awaitText("Дни")
+                icon("smoke-Smoke")
+                snapshot(screen,"twelve-"+tone.name)
+            }
+            screen.recreate()
+            awaitText("Дни")
+            icon("smoke-Smoke")
+            Assert.assertEquals(Neutral.Black,state().appearance.neutral)
+        }
+    }
+
+    @Test
+    fun twelveSoftTapRespectsSwitchEvenForExistingGestureCallback() {
+        val calls=mutableListOf<Int>()
+        val enabled=androidx.compose.runtime.mutableStateOf(true)
+        lateinit var initialTap:()->Unit
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            screen.onActivity { host ->
+                val detector=object:android.view.View(host) {
+                    override fun performHapticFeedback(feedbackConstant:Int):Boolean {
+                        calls.add(feedbackConstant)
+                        // A device that cannot reproduce a soft tick may decline.
+                        return false
+                    }
+                }
+                host.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalView provides detector) {
+                        PureHUBTheme(false,enabled.value) {
+                            val savedTap=pulse()
+                            androidx.compose.runtime.DisposableEffect(Unit) {
+                                initialTap=savedTap
+                                onDispose {}
+                            }
+                        }
+                    }
+                }
+            }
+            ui.runOnIdle {
+                initialTap()
+                initialTap()
+                Assert.assertEquals(listOf(android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK),calls)
+                enabled.value=false
+            }
+            ui.waitForIdle()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            ui.runOnIdle {
+                initialTap()
+                Assert.assertEquals(1,calls.size)
+                enabled.value=true
+            }
+            ui.waitForIdle()
+            ui.runOnIdle {
+                initialTap()
+                Assert.assertEquals(listOf(touchEffect(),touchEffect()),calls)
+            }
         }
     }
 }

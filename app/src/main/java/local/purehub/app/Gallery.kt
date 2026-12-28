@@ -33,7 +33,13 @@ val WidgetFormat.caption get()=when(this) {
 fun galleryExample(now:Instant):Prefs {
     val labels=listOf("alcohol","smoke","sugar","walk","coffee")
     val rows=labels.mapIndexed { index,id -> Habit(id,true,now.epochSecond-listOf(90,58,14,7,3)[index]*DAY-11*3600,
-        name=when(id) { "walk"->loc("Прогулки","Walks","Yürüyüş"); "coffee"->loc("Без кофе","No coffee","Kahvesiz");else->"" }) }
+        style=when(id) {
+            "smoke" -> CounterStyle(RingTone.Orange)
+            "sugar" -> CounterStyle(RingTone.Pink)
+            "walk" -> CounterStyle(RingTone.Sky,symbol=Symbol.Walk)
+            "coffee" -> CounterStyle(RingTone.Violet,symbol=Symbol.Tea)
+            else -> CounterStyle()
+        },name=when(id) { "walk"->loc("Прогулки","Walks","Yürüyüş"); "coffee"->loc("Без кофе","No coffee","Kahvesiz");else->"" }) }
     return Prefs(ready=true,habits=rows,countdown=Countdown(loc("До отпуска","Until the holidays","Tatile kalan"),now.epochSecond-50*DAY,now.epochSecond+21*DAY+7200,"UTC"))
 }
 
@@ -50,19 +56,29 @@ fun WidgetGallery(prefs:Prefs,close:()->Unit) {
         onPauseOrDispose {}
     }
     TopBar(back=close)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=LocalDockOverlay.current+24.dp)) {
         Heading(loc("Виджеты","Widgets","Widget’lar"))
         if(placed.isNotEmpty()) {
             Section(loc("На рабочем столе","On the home screen","Ana ekranda"))
             Panel {
                 placed.forEachIndexed { index,(id,format) ->
                     if(index>0) Rule()
-                    val names=if(format==WidgetFormat.Timer) prefs.countdown?.title.orEmpty()
-                        else prefs.rows(id).joinToString(", ") { it.settingName }
-                    Option(Mark.Widget,"№${index+1} · ${format.label}",names,action={
+                    val tap=pulse()
+                    Row(Modifier.fillMaxWidth().clickable {
+                        tap()
                         context.startActivity(Intent(context,MainActivity::class.java)
                             .setAction(CONFIGURE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id))
-                    })
+                    }.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                            Text("№${index+1} · ${format.label}",fontSize=17.sp)
+                            if(format==WidgetFormat.Timer)
+                                Text(prefs.countdown?.title.orEmpty(),color=secondary,fontSize=15.sp)
+                            else prefs.rows(id).take(format.slots).forEach {
+                                HabitTitle(it,it.settingName,color=secondary,size=15.sp)
+                            }
+                        }
+                        Glyph(Mark.Right,20.dp,secondary)
+                    }
                 }
             }
         }

@@ -27,10 +27,11 @@ import kotlinx.coroutines.flow.*
 val DockSpace:Dp
     @Composable get() = 86.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
 
-// The scene is recorded once, then only its bottom edge is replayed with blur.
-// All navigation controls are drawn afterwards so their labels stay sharp.
+// Scroll content spans the full window. Only controls use safe-area insets.
+internal val LocalDockOverlay = staticCompositionLocalOf { 0.dp }
+
 @Composable
-fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false, content: @Composable BoxScope.() -> Unit) {
+internal fun Modifier.frostedEdge(extra: Dp = 0.dp): Modifier {
     val scene = rememberGraphicsLayer()
     val mist = rememberGraphicsLayer()
     val events = remember { Channel<Unit>(Channel.CONFLATED) }
@@ -52,7 +53,7 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
     }
     val look=LocalAppearance.current
     val speed=look.speed
-    val lift by animateFloatAsState(if (scrolling && !look.reducedEffects) 1f else 0f,
+    val lift by animateFloatAsState(if (scrolling && !look.reducedEffects && (!look.glass || look.frost>0)) 1f else 0f,
         tween(speed.duration(if(scrolling) 150 else 420)),label="Scroll mist")
     val blur=with(LocalDensity.current) {
         (if(look.glass) (look.frost*.2f).dp else 12.dp).toPx()
@@ -61,6 +62,67 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
         if(Build.VERSION.SDK_INT>=31 && !look.reducedEffects && blur>0f) BlurEffect(blur,blur,TileMode.Clamp) else null
     }
     val insets=WindowInsets.safeDrawing
+    val system=WindowInsets.navigationBars
+    return nestedScroll(observer).drawWithCache {
+        val base=(size.height-insets.getBottom(this)).coerceAtLeast(1f)
+        val cut=(base-extra.toPx()).coerceAtLeast(1f)
+        val top=(cut-(94.dp.toPx()+18.dp.toPx()*lift)).coerceAtLeast(0f)
+        val end=(cut-66.dp.toPx()).coerceAtLeast(top+1f)
+        // Do not allocate a texture for the part obscured by an open keyboard.
+        val bottom=minOf(size.height,base+system.getBottom(this))
+        val rect=Rect(0f,top,size.width,bottom)
+        val edge=Brush.verticalGradient(listOf(Color.Transparent,Color.Black),startY=top,endY=end)
+        val fade=Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.67f),Color.Black),
+            startY=top,endY=base.coerceAtLeast(top+1f))
+        // Dim only the scrolled content. Painting a flat tint over the canvas
+        // would leave a visible rectangle at the horizontal margins of the dock.
+        val veil=Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.52f),Color.Black.copy(.8f)),
+            startY=top,endY=end)
+        val dim=if(look.glass) veil else fade
+        val weakBlur=if(look.glass) (1f-look.frost/30f).coerceIn(0f,1f) else 1f
+        val layerPaint=Paint()
+        onDrawWithContent {
+            val canvas=drawContext.canvas
+            if(rect.height<1f || size.width<1f) {
+                drawContent()
+            } else if (!canvas.nativeCanvas.isHardwareAccelerated) {
+                // Software rendering (including RemoteViews previews) has no RenderEffect.
+                canvas.saveLayer(Rect(Offset.Zero,size),layerPaint)
+                drawContent()
+                drawRect(dim,rect.topLeft,rect.size,blendMode=BlendMode.DstOut)
+                canvas.restore()
+            } else {
+                // Record once, then blend only the strip behind the floating controls.
+                scene.record { this@onDrawWithContent.drawContent() }
+                clipRect(bottom=top) { drawLayer(scene) }
+                canvas.saveLayer(rect,layerPaint)
+                clipRect(top=top,bottom=bottom) { drawLayer(scene) }
+                if(effect!=null) {
+                    mist.renderEffect=effect
+                    mist.clip=true
+                    mist.record(size=IntSize(size.width.toInt(),kotlin.math.ceil(rect.height).toInt())) {
+                        translate(top= -top) { drawLayer(scene) }
+                    }
+                    drawRect(edge,blendMode=BlendMode.DstOut)
+                    canvas.saveLayer(rect,layerPaint)
+                    translate(top=top) { drawLayer(mist) }
+                    drawRect(edge,blendMode=BlendMode.DstIn)
+                    canvas.restore()
+                }
+                val strength=if(effect==null) 1f else weakBlur
+                if(strength>0f) drawRect(dim,alpha=strength,blendMode=BlendMode.DstOut)
+                canvas.restore()
+            }
+        }
+    }
+}
+
+@Composable
+fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false,
+                      form:Boolean=false, content: @Composable BoxScope.() -> Unit) {
+    val look=LocalAppearance.current
+    val speed=look.speed
+    val insets=WindowInsets.safeDrawing
     val previous=remember { mutableStateOf(selected) }
     val enter=remember(selected) { Animatable((previous.value.ordinal-selected.ordinal).coerceIn(-1,1).toFloat()) }
     LaunchedEffect(selected) {
@@ -68,52 +130,15 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
         if(look.reducedEffects) enter.snapTo(0f) else enter.animateTo(0f,tween(speed.duration(265),easing=FastOutSlowInEasing))
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().nestedScroll(observer).drawWithContent {
-            if(nested) {
-                // Fixed form buttons end above the dock and must never be blurred.
-                drawContent()
-                return@drawWithContent
+        val overlay=if(nested && look.glass) DockSpace else 0.dp
+        val edge=if(form || nested && !look.glass) Modifier else Modifier.frostedEdge()
+        CompositionLocalProvider(LocalDockOverlay provides overlay) {
+            Box(Modifier.fillMaxSize().then(edge)) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    alpha=1f-.45f*kotlin.math.abs(enter.value)
+                    translationX= -enter.value*18.dp.toPx()
+                },content=content)
             }
-            val bottom=(size.height-insets.getBottom(this)).coerceAtLeast(1f)
-            val top=(bottom-106.dp.toPx()-28.dp.toPx()*lift).coerceAtLeast(0f)
-            val h=size.height-top
-            val end=(bottom-63.dp.toPx()).coerceAtLeast(top+1f)
-            val hw=effect!=null && drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
-                size.width>=1f && h>=1f
-            val canvas=drawContext.canvas
-            if(hw) {
-                // Keep offscreen buffers confined to the bottom strip. The text is recorded once.
-                scene.record { this@drawWithContent.drawContent() }
-                clipRect(bottom=top) { drawLayer(scene) }
-                canvas.saveLayer(Rect(0f,top,size.width,size.height),Paint())
-                clipRect(top=top) { drawLayer(scene) }
-                mist.renderEffect=effect
-                mist.clip=true
-                mist.record(size=IntSize(size.width.toInt(),h.toInt())) {
-                    translate(top= -top) { drawLayer(scene) }
-                }
-                val edge=Brush.verticalGradient(listOf(Color.Transparent,Color.Black),startY=top,endY=end)
-                drawRect(edge,blendMode=BlendMode.DstOut)
-                canvas.saveLayer(Rect(0f,top,size.width,size.height),Paint())
-                translate(top=top) { drawLayer(mist) }
-                drawRect(edge,blendMode=BlendMode.DstIn)
-                canvas.restore()
-            } else {
-                // Explicit isolation is needed for software canvases, including Android previews.
-                canvas.saveLayer(Rect(Offset.Zero,size),Paint())
-                drawContent()
-            }
-            drawRect(Brush.verticalGradient(
-                0f to Color.Transparent,
-                .40f to Color.Black.copy(if(hw) .23f else .69f),
-                .78f to Color.Black.copy(if(hw) .61f else .94f),
-                1f to Color.Black, startY=top,endY=bottom.coerceAtLeast(top+1f)),blendMode=BlendMode.DstOut)
-            canvas.restore()
-        }) {
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                alpha=1f-.45f*kotlin.math.abs(enter.value)
-                translationX= -enter.value*18.dp.toPx()
-            },content=content)
         }
         Box(Modifier.align(Alignment.BottomCenter)
             .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))) { Dock(selected,change,allowReselect=nested) }
@@ -147,7 +172,7 @@ fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false, allowRe
                 val active=selected==tab
                 val color by animateColorAsState(if(active) accent else ink,tween(prefs.speed.duration(210)),label=tab.label)
                 val zoom by animateFloatAsState(if(active && !prefs.reducedEffects) 1.09f else 1f,
-                    spring(.7f,390f*prefs.speed.factor*prefs.speed.factor),label="Icon")
+                    if(prefs.reducedEffects) snap() else spring(.9f,390f*prefs.speed.factor*prefs.speed.factor),label="Icon")
                 Column(Modifier.weight(1f).height(52.dp).clip(shape)
                     .selectable(active,enabled=!preview,role=Role.Tab) { if(!active || allowReselect) { tap(); change(tab) } },
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {

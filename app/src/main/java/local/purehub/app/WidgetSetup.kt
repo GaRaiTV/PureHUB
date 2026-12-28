@@ -41,6 +41,7 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, wide: Boolean, configureHabits: ()
 @Composable
 fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHabits: () -> Unit,
                  save: (List<String>,WidgetLook) -> Unit) {
+    val tap=pulse()
     val wide=format.wide
     val limit=format.slots
     val timer=format==WidgetFormat.Timer
@@ -128,13 +129,13 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                         if (i>0) Rule()
                         if (limit==1) {
                             Row(Modifier.fillMaxWidth().heightIn(min=51.dp).clickable {
-                                selected=arrayListOf(habit.id)
+                                if(habit.id !in selected) { tap(); selected=arrayListOf(habit.id) }
                             }.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
                                 Glyph(habit.mark,23.dp,habit.tint)
                                 Text(habit.label,Modifier.weight(1f).padding(horizontal=14.dp),fontSize=17.sp)
                                 RadioButton(habit.id in selected,onClick=null)
                             }
-                        } else Option(habit.mark,habit.label,checked=habit.id in selected,
+                        } else Option(habit.mark,habit.label,iconTint=habit.tint,checked=habit.id in selected,
                             enabled=habit.id in selected || selected.size<limit, toggle={ on ->
                             selected=ArrayList(if(on) selected+habit.id else selected-habit.id)
                         })

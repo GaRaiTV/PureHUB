@@ -3,6 +3,13 @@ package local.purehub.app
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -126,12 +133,17 @@ fun BackupControls(first: Boolean = false) {
         confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text(loc("Выбрать папку","Choose folder","Klasör seç")) } },
         dismissButton={ TextButton(onClick={ warning=false }) { Text(loc("Отмена","Cancel","İptal")) } })
     pending?.let { copy ->
-        val counters = copy.habits.filter { it.epoch != null }.joinToString("\n") {
-            it.settingName + " · " + it.start.toLocalDate().readable() + if (it.active) "" else loc(" (скрыт)"," (hidden)"," (gizli)")
-        }
-        val summary = counters + (copy.countdown?.let { loc("\nТаймер · ${it.title}","\nTimer · ${it.title}","\nZamanlayıcı · ${it.title}") } ?: "")
         AlertDialog(onDismissRequest={ pending=null }, title={ Text(loc("Восстановить копию?","Restore backup?","Yedek geri yüklensin mi?")) },
-            text={ Text(loc("$summary\n\nФайл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.","$summary\n\nThis replaces your counters, calendar entries, streaks, timer and settings. Check notification permissions afterwards.","$summary\n\nSayaçlar, takvim kayıtları, seriler, zamanlayıcı ve ayarlar değiştirilecek. Sonra bildirim izinlerini kontrol et.")) },
+            text={
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    copy.habits.filter { it.epoch!=null }.forEach { habit ->
+                        val hidden=if(habit.active) "" else loc(" (скрыт)"," (hidden)"," (gizli)")
+                        HabitTitle(habit,habit.settingName+" · "+habit.start.toLocalDate().readable()+hidden,size=15.sp)
+                    }
+                    copy.countdown?.let { Text(loc("Таймер · ","Timer · ","Zamanlayıcı · ")+it.title) }
+                    Text(loc("Файл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.","This replaces your counters, calendar entries, streaks, timer and settings. Check notification permissions afterwards.","Sayaçlar, takvim kayıtları, seriler, zamanlayıcı ve ayarlar değiştirilecek. Sonra bildirim izinlerini kontrol et."))
+                }
+            },
             confirmButton={ TextButton(onClick={
                 pending=null
                 work(loc("Не удалось завершить восстановление. Проверьте счётчики.","Restore failed. Check your counters.","Geri yükleme başarısız. Sayaçlarını kontrol et.")) {

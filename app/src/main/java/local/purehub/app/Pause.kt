@@ -87,7 +87,7 @@ private fun PauseSheet(h:Habit,now:Instant,close:()->Unit) {
         containerColor=MaterialTheme.colorScheme.surface,contentColor=ink) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp,vertical=10.dp),
             horizontalAlignment=Alignment.CenterHorizontally) {
-            Text(h.label,fontWeight=FontWeight.SemiBold,fontSize=21.sp,textAlign=TextAlign.Center)
+            HabitTitle(h,weight=FontWeight.SemiBold,size=21.sp)
             Text(if(h.fullDays(now)>0) daysText(h.fullDays(now)) else h.timer(now),
                 fontWeight=FontWeight.Bold,fontSize=28.sp,lineHeight=36.sp)
             Text(phrase,Modifier.padding(vertical=12.dp),textAlign=TextAlign.Center,color=secondary)

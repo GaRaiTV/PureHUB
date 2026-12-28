@@ -5,7 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import androidx.compose.runtime.saveable.Saver
@@ -64,11 +71,46 @@ fun dialogDismiss(dirty:Boolean,cancel:()->Unit):()->Unit {
     return { if(dirty) ask=true else cancel() }
 }
 
+// The editor scrolls under both rows of glass. Measure the actions separately
+// so large fonts, wrapped labels and the keyboard cannot hide the final field.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FormViewport(actions: @Composable () -> Unit, body: @Composable (Dp) -> Unit) {
+    val dock=LocalDockOverlay.current
+    val floats=dock>0.dp
+    var height by remember { mutableIntStateOf(0) }
+    val actionHeight=with(LocalDensity.current) { height.toDp() }
+    val space=if(floats) dock+actionHeight+6.dp else 0.dp
+    val obstructed=with(LocalDensity.current) { space.toPx() }
+    val parent=LocalBringIntoViewSpec.current
+    val focus=remember(obstructed,parent) {
+        object: BringIntoViewSpec {
+            override fun calculateScrollDistance(offset:Float,size:Float,containerSize:Float):Float =
+                parent.calculateScrollDistance(offset,size,(containerSize-obstructed).coerceAtLeast(1f))
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        val edge=if(floats) Modifier.frostedEdge(actionHeight) else Modifier.padding(bottom=actionHeight)
+        Box(Modifier.fillMaxSize().then(edge)) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides if(floats) focus else parent) {
+                body(space)
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter)
+            .padding(bottom=if(floats) dock-12.dp else 0.dp)
+            .onSizeChanged { height=it.height }) { actions() }
+    }
+}
+
 @Composable
 fun EditActions(enabled:Boolean,cancel:()->Unit,label:String=loc("Сохранить","Save","Kaydet"),apply:()->Unit) {
     val tap=pulse()
-    Row(Modifier.fillMaxWidth().padding(vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick=cancel,modifier=Modifier.weight(.85f).heightIn(min=48.dp),
+    val glass=LocalAppearance.current.glass
+    val surface=if(glass) Modifier.lens(CircleShape,dock=true).padding(5.dp) else Modifier
+    Row(Modifier.fillMaxWidth().padding(vertical=if(glass) 3.dp else 7.dp).then(surface),
+        horizontalArrangement=Arrangement.spacedBy(8.dp), verticalAlignment=Alignment.CenterVertically) {
+        TextButton(onClick={tap();cancel()},modifier=Modifier.weight(.85f).heightIn(min=48.dp),
+            colors=ButtonDefaults.textButtonColors(containerColor=if(glass) accent.copy(.105f) else androidx.compose.ui.graphics.Color.Transparent),
             contentPadding=PaddingValues(6.dp)) { Text(loc("Отмена","Cancel","İptal")) }
         Button(onClick={tap();apply()},enabled=enabled,modifier=Modifier.weight(1.15f).heightIn(min=48.dp),
             contentPadding=PaddingValues(6.dp)) { Text(label) }

@@ -28,8 +28,8 @@ fun Rule() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = tra
 
 @Composable
 fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? = null,
-           enabled: Boolean = true, toggle: ((Boolean) -> Unit)? = null, action: (() -> Unit)? = null) {
-    val tap = pulse()
+           enabled: Boolean = true, iconTint: androidx.compose.ui.graphics.Color = ink, feedback: Boolean = true, toggle: ((Boolean) -> Unit)? = null, action: (() -> Unit)? = null) {
+    val tap: () -> Unit = if(feedback) pulse() else ({})
     val switchOnly = action == null && toggle != null && checked != null
     val whole = if (switchOnly) Modifier.toggleable(checked!!, enabled, Role.Switch) { tap(); toggle!!(it) }
         else if (action != null && checked == null) Modifier.clickable(role = Role.Button) { tap(); action() } else Modifier
@@ -39,7 +39,7 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
         .heightIn(min = 51.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).then(label).heightIn(min = 50.dp).padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Glyph(icon, 23.dp)
+            Glyph(icon, 23.dp, iconTint)
             Spacer(Modifier.width(14.dp))
             if (value != null && (LocalDensity.current.fontScale > 1.22f || value.length+title.length>26)) {
                 Column(Modifier.weight(1f)) {
@@ -96,7 +96,7 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
                     value=if(p.appearance.glass) loc("Жидкое стекло","Liquid glass","Sıvı cam") else null,action=customize)
                 Rule()
             }
-            Option(Mark.Phone, loc("Виброотклик","Haptic feedback","Titreşim"), checked = p.haptic, toggle = { on -> save { it.copy(haptic = on) } })
+            Option(Mark.Phone, loc("Виброотклик","Haptic feedback","Titreşim"), checked = p.haptic, feedback=false, toggle = { on -> save { it.copy(haptic = on) } })
             Rule()
             LanguageOption()
         }
@@ -149,7 +149,7 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
 @Composable
 fun CounterManager(p:Prefs,save:Save,editor:(String,Boolean)->Unit,back:()->Unit) {
     TopBar(back=back)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=LocalDockOverlay.current+16.dp)) {
         Heading(loc("Счётчики","Counters","Sayaçlar"))
         Text(loc("Выбери привычку или добавь свою. Коснись названия, чтобы изменить дату. Выключение сохраняет историю.","Choose a habit or add your own. Tap its name to edit the date. Turning it off keeps your history.","Bir alışkanlık seç veya kendin ekle. Tarihi değiştirmek için ada dokun. Kapatınca geçmiş korunur."),
             color=secondary,modifier=Modifier.padding(horizontal=6.dp))
@@ -157,7 +157,7 @@ fun CounterManager(p:Prefs,save:Save,editor:(String,Boolean)->Unit,back:()->Unit
         Panel {
             p.habits.sortedByDescending { it.active }.forEachIndexed { i, habit ->
                 if (i > 0) Rule()
-                Option(habit.mark, habit.label, checked = habit.active,
+                Option(habit.mark, habit.label, iconTint=habit.tint, checked = habit.active,
                     enabled = habit.active || p.active.size < MAX_COUNTERS,
                     action = { editor(habit.id, habit.epoch == null) }, toggle = { enabled ->
                         if (habit.epoch == null && enabled) editor(habit.id, true)
@@ -221,132 +221,131 @@ fun NotificationCenter(stored:Prefs,commit:Save,back:()->Unit) {
         save { state -> state.editHabit(h.id) { it.copy(alerts=f(it.alerts)) } }
     }
     TopBar(back=up)
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-    key(page,id) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=18.dp)) {
-            Heading(when(page) {
-                null -> loc("Уведомления","Notifications","Bildirimler")
-                EventPage.Summary -> loc("Ежедневная сводка","Daily summary","Günlük özet")
-                EventPage.Awards -> loc("Поздравления","Congratulations","Tebrikler")
-                EventPage.Habits -> loc("Привычки","Habits","Alışkanlıklar")
-                EventPage.Timer -> loc("Таймер","Timer","Zamanlayıcı")
-            })
-            val off=loc("Выкл.","Off","Kapalı")
-            val on=loc("Вкл.","On","Açık")
-            when(page) {
-                null -> Panel {
-                    Option(Mark.Sun,loc("Ежедневная сводка","Daily summary","Günlük özet"),if(p.daily) p.minute.clockText() else off,action={page=EventPage.Summary})
-                    Rule()
-                    Option(Mark.Cup,loc("Поздравления","Congratulations","Tebrikler"),if(p.awards) on else off,action={page=EventPage.Awards})
-                    Rule()
-                    Option(Mark.Bell,loc("Привычки","Habits","Alışkanlıklar"),p.active.count { it.alerts.reminder }.toString(),action={page=EventPage.Habits})
-                    Rule()
-                    Option(Mark.Timer,loc("Таймер","Timer","Zamanlayıcı"),if(p.countdown?.notify==true) on else off,action={page=EventPage.Timer})
-                }
-                EventPage.Summary -> {
-                    Panel {
-                        Option(Mark.Sun,loc("Включить сводку","Enable summary","Özeti aç"),checked=p.daily,toggle={toggle("summary",it)})
-                        Rule()
-                        Option(Mark.Watch,loc("Время","Time","Saat"),p.minute.clockText(),action={
-                            timeDialog(context,style,p.minute) { n -> save { it.copy(minute=n) } }
-                        })
-                    }
-                    Section(loc("Состав сводки","Include in summary","Özete dahil et"))
-                    Panel {
-                        p.active.forEachIndexed { i,h ->
-                            if(i>0) Rule()
-                            Option(h.mark,h.label,checked=h.inSummary,toggle={ value ->
-                                save { state -> state.editHabit(h.id) { it.copy(inSummary=value) } }
-                            })
-                        }
-                    }
-                    if(p.summary.isEmpty()) Section(loc("Сводка приостановлена. Выбери хотя бы одну привычку.","Summary paused. Choose at least one habit.","Özet duraklatıldı. En az bir alışkanlık seç."))
-                }
-                EventPage.Awards -> {
-                    Panel { Option(Mark.Cup,loc("Получать поздравления","Send congratulations","Tebrikleri al"),checked=p.awards,toggle={toggle("awards",it)}) }
-                    if (habit==null) {
-                        Section(loc("События по привычкам","Events by habit","Alışkanlığa göre olaylar"))
-                        Panel {
-                            p.active.forEachIndexed { i,h ->
-                                if(i>0) Rule()
-                                Option(h.mark,h.label,action={id=h.id})
-                            }
-                        }
-                    } else {
-                        Section(habit.label)
-                        val a=habit.alerts
-                        Panel {
-                            Option(Mark.Target,loc("Личная цель","Personal goal","Kişisel hedef"),checked=a.personal,toggle={ value -> edit(habit) { it.copy(personal=value) } })
-                            Rule()
-                            Option(Mark.Medal,loc("Награды за серию","Streak awards","Seri ödülleri"),checked=a.awards,toggle={ value -> edit(habit) { it.copy(awards=value) } })
-                            if(a.awards) listOf(loc("1 день","1 day","1 gün"),loc("7 дней","7 days","7 gün"),loc("30 дней","30 days","30 gün"),loc("90 дней","90 days","90 gün"),loc("180 дней","180 days","180 gün"),loc("Годовщины","Anniversaries","Yıl dönümleri"),loc("1000 дней","1000 days","1000 gün"))
-                                .forEachIndexed { index,name ->
-                                    Rule()
-                                    Option(badges[index],name,checked=index !in a.disabled,toggle={ value ->
-                                        edit(habit) { it.copy(disabled=if(value) it.disabled-index else it.disabled+index) }
-                                    })
-                                }
-                        }
-                    }
-                }
-                EventPage.Habits -> if(habit==null) {
-                    Text(loc("Для каждой привычки можно выбрать время и дни напоминаний.","Set a reminder time and weekdays for each habit.","Her alışkanlık için hatırlatma saatini ve günlerini seç."),color=secondary,modifier=Modifier.padding(6.dp))
-                    Panel {
-                        p.active.forEachIndexed { i,h ->
-                            if(i>0) Rule()
-                            Option(h.mark,h.label,if(h.alerts.reminder) h.alerts.minute.clockText() else off,action={id=h.id})
-                        }
-                    }
-                } else {
-                    val a=habit.alerts
-                    Section(habit.label)
-                    Panel {
-                        Option(Mark.Bell,loc("Напоминание","Reminder","Hatırlatma"),checked=a.reminder,toggle={toggle(habit.id,it)})
-                        Rule()
-                        Option(Mark.Watch,loc("Время","Time","Saat"),a.minute.clockText(),action={
-                            timeDialog(context,style,a.minute) { n -> edit(habit) { it.copy(minute=n) } }
-                        })
-                    }
-                    Section(loc("Дни недели","Days of the week","Haftanın günleri"))
-                    Panel {
-                        (1..7).forEach { day ->
-                            if(day!=1) Rule()
-                            val dayName=java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.FULL,appLocale).replaceFirstChar { it.uppercase(appLocale) }
-                            val selected=day in a.weekdays
-                            Option(Mark.Calendar,dayName,checked=selected,enabled=!selected || a.weekdays.size>1,toggle={ value ->
-                                edit(habit) {
-                                    val days=if(value) it.weekdays+day else it.weekdays-day
-                                    if(days.isEmpty()) it else it.copy(weekdays=days)
-                                }
-                            })
-                        }
-                    }
-                }
-                EventPage.Timer -> {
-                    val timer=p.countdown
-                    if(timer==null) Section(loc("Создай событие во вкладке «Таймер».","Create an event in the Timer tab.","Zamanlayıcı sekmesinde etkinlik oluştur."))
-                    else {
-                        Section(timer.title)
-                        Panel { Option(Mark.Timer,loc("Уведомить о финише","Notify at finish","Bitince bildir"),checked=timer.notify,toggle={toggle(TIMER_ID,it)}) }
-                    }
-                }
-            }
-            if(p.active.isEmpty() && page!=EventPage.Timer) Section(loc("Включи счётчик в настройках.","Enable a counter in Settings.","Ayarlardan bir sayaç aç."))
-            if(denied || !allowed && (p.daily || p.awards || p.active.any { it.alerts.reminder } || p.countdown?.notify==true))
-                Section(loc("Уведомления запрещены в системе. Счётчики продолжат работать.","Notifications are disabled in Android. Tracking continues.","Android bildirimleri kapalı. Sayaçlar çalışmaya devam edecek."))
-            if(page==null || denied || !allowed) {
-                Section(loc("Время местное. В режиме энергосбережения уведомления могут приходить позже.","Times are local. Battery saving may delay notifications.","Saatler yereldir. Güç tasarrufu bildirimleri geciktirebilir."))
-                TextButton(onClick={context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}) { Text(loc("Настройки уведомлений Android","Android notification settings","Android bildirim ayarları")) }
-            }
-        }
-    }
-    }
+    FormViewport(actions={
         if(page!=null || dirty) EditActions(dirty,back) {
             val saved=changes
             commit { saved.applyTo(it) }
             back()
+        }
+    }) { space ->
+        key(page,id) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=space+18.dp)) {
+                Heading(when(page) {
+                    null -> loc("Уведомления","Notifications","Bildirimler")
+                    EventPage.Summary -> loc("Ежедневная сводка","Daily summary","Günlük özet")
+                    EventPage.Awards -> loc("Поздравления","Congratulations","Tebrikler")
+                    EventPage.Habits -> loc("Привычки","Habits","Alışkanlıklar")
+                    EventPage.Timer -> loc("Таймер","Timer","Zamanlayıcı")
+                })
+                val off=loc("Выкл.","Off","Kapalı")
+                val on=loc("Вкл.","On","Açık")
+                when(page) {
+                    null -> Panel {
+                        Option(Mark.Sun,loc("Ежедневная сводка","Daily summary","Günlük özet"),if(p.daily) p.minute.clockText() else off,action={page=EventPage.Summary})
+                        Rule()
+                        Option(Mark.Cup,loc("Поздравления","Congratulations","Tebrikler"),if(p.awards) on else off,action={page=EventPage.Awards})
+                        Rule()
+                        Option(Mark.Bell,loc("Привычки","Habits","Alışkanlıklar"),p.active.count { it.alerts.reminder }.toString(),action={page=EventPage.Habits})
+                        Rule()
+                        Option(Mark.Timer,loc("Таймер","Timer","Zamanlayıcı"),if(p.countdown?.notify==true) on else off,action={page=EventPage.Timer})
+                    }
+                    EventPage.Summary -> {
+                        Panel {
+                            Option(Mark.Sun,loc("Включить сводку","Enable summary","Özeti aç"),checked=p.daily,toggle={toggle("summary",it)})
+                            Rule()
+                            Option(Mark.Watch,loc("Время","Time","Saat"),p.minute.clockText(),action={
+                                timeDialog(context,style,p.minute) { n -> save { it.copy(minute=n) } }
+                            })
+                        }
+                        Section(loc("Состав сводки","Include in summary","Özete dahil et"))
+                        Panel {
+                            p.active.forEachIndexed { i,h ->
+                                if(i>0) Rule()
+                                Option(h.mark,h.label,iconTint=h.tint,checked=h.inSummary,toggle={ value ->
+                                    save { state -> state.editHabit(h.id) { it.copy(inSummary=value) } }
+                                })
+                            }
+                        }
+                        if(p.summary.isEmpty()) Section(loc("Сводка приостановлена. Выбери хотя бы одну привычку.","Summary paused. Choose at least one habit.","Özet duraklatıldı. En az bir alışkanlık seç."))
+                    }
+                    EventPage.Awards -> {
+                        Panel { Option(Mark.Cup,loc("Получать поздравления","Send congratulations","Tebrikleri al"),checked=p.awards,toggle={toggle("awards",it)}) }
+                        if (habit==null) {
+                            Section(loc("События по привычкам","Events by habit","Alışkanlığa göre olaylar"))
+                            Panel {
+                                p.active.forEachIndexed { i,h ->
+                                    if(i>0) Rule()
+                                    Option(h.mark,h.label,iconTint=h.tint,action={id=h.id})
+                                }
+                            }
+                        } else {
+                            Section(habit.label,habit)
+                            val a=habit.alerts
+                            Panel {
+                                Option(Mark.Target,loc("Личная цель","Personal goal","Kişisel hedef"),checked=a.personal,toggle={ value -> edit(habit) { it.copy(personal=value) } })
+                                Rule()
+                                Option(Mark.Medal,loc("Награды за серию","Streak awards","Seri ödülleri"),checked=a.awards,toggle={ value -> edit(habit) { it.copy(awards=value) } })
+                                if(a.awards) listOf(loc("1 день","1 day","1 gün"),loc("7 дней","7 days","7 gün"),loc("30 дней","30 days","30 gün"),loc("90 дней","90 days","90 gün"),loc("180 дней","180 days","180 gün"),loc("Годовщины","Anniversaries","Yıl dönümleri"),loc("1000 дней","1000 days","1000 gün"))
+                                    .forEachIndexed { index,name ->
+                                        Rule()
+                                        Option(badges[index],name,checked=index !in a.disabled,toggle={ value ->
+                                            edit(habit) { it.copy(disabled=if(value) it.disabled-index else it.disabled+index) }
+                                        })
+                                    }
+                            }
+                        }
+                    }
+                    EventPage.Habits -> if(habit==null) {
+                        Text(loc("Для каждой привычки можно выбрать время и дни напоминаний.","Set a reminder time and weekdays for each habit.","Her alışkanlık için hatırlatma saatini ve günlerini seç."),color=secondary,modifier=Modifier.padding(6.dp))
+                        Panel {
+                            p.active.forEachIndexed { i,h ->
+                                if(i>0) Rule()
+                                Option(h.mark,h.label,if(h.alerts.reminder) h.alerts.minute.clockText() else off,iconTint=h.tint,action={id=h.id})
+                            }
+                        }
+                    } else {
+                        val a=habit.alerts
+                        Section(habit.label,habit)
+                        Panel {
+                            Option(Mark.Bell,loc("Напоминание","Reminder","Hatırlatma"),checked=a.reminder,toggle={toggle(habit.id,it)})
+                            Rule()
+                            Option(Mark.Watch,loc("Время","Time","Saat"),a.minute.clockText(),action={
+                                timeDialog(context,style,a.minute) { n -> edit(habit) { it.copy(minute=n) } }
+                            })
+                        }
+                        Section(loc("Дни недели","Days of the week","Haftanın günleri"))
+                        Panel {
+                            (1..7).forEach { day ->
+                                if(day!=1) Rule()
+                                val dayName=java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.FULL,appLocale).replaceFirstChar { it.uppercase(appLocale) }
+                                val selected=day in a.weekdays
+                                Option(Mark.Calendar,dayName,checked=selected,enabled=!selected || a.weekdays.size>1,toggle={ value ->
+                                    edit(habit) {
+                                        val days=if(value) it.weekdays+day else it.weekdays-day
+                                        if(days.isEmpty()) it else it.copy(weekdays=days)
+                                    }
+                                })
+                            }
+                        }
+                    }
+                    EventPage.Timer -> {
+                        val timer=p.countdown
+                        if(timer==null) Section(loc("Создай событие во вкладке «Таймер».","Create an event in the Timer tab.","Zamanlayıcı sekmesinde etkinlik oluştur."))
+                        else {
+                            Section(timer.title)
+                            Panel { Option(Mark.Timer,loc("Уведомить о финише","Notify at finish","Bitince bildir"),checked=timer.notify,toggle={toggle(TIMER_ID,it)}) }
+                        }
+                    }
+                }
+                if(p.active.isEmpty() && page!=EventPage.Timer) Section(loc("Включи счётчик в настройках.","Enable a counter in Settings.","Ayarlardan bir sayaç aç."))
+                if(denied || !allowed && (p.daily || p.awards || p.active.any { it.alerts.reminder } || p.countdown?.notify==true))
+                    Section(loc("Уведомления запрещены в системе. Счётчики продолжат работать.","Notifications are disabled in Android. Tracking continues.","Android bildirimleri kapalı. Sayaçlar çalışmaya devam edecek."))
+                if(page==null || denied || !allowed) {
+                    Section(loc("Время местное. В режиме энергосбережения уведомления могут приходить позже.","Times are local. Battery saving may delay notifications.","Saatler yereldir. Güç tasarrufu bildirimleri geciktirebilir."))
+                    TextButton(onClick={context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE,context.packageName))}) { Text(loc("Настройки уведомлений Android","Android notification settings","Android bildirim ayarları")) }
+                }
+            }
         }
     }
 }

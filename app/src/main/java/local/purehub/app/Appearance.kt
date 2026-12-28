@@ -48,8 +48,8 @@ data class CounterStyle(val tone: RingTone = RingTone.Lime, val weight: Weight =
                         val symbol: Symbol = Symbol.Default)
 enum class Neutral(private val title:Words, val argb:Long) {
     White(Words("Чистый белый","Pure white","Saf beyaz"),0xFFFFFFFF),
-    Milk(Words("Молочный","Milk","Süt beyazı"),0xFFF5F5F7),
-    Silver(Words("Серебристый","Silver","Gümüş"),0xFFC7C7CC),
+    Milk(Words("Молочный","Milk","Süt beyazı"),0xFFFFE9CF),
+    Silver(Words("Серебристый","Silver","Gümüş"),0xFFB0C4D9),
     Graphite(Words("Графитовый","Graphite","Grafit"),0xFF2C2C2E),
     Black(Words("Глубокий чёрный","Deep black","Derin siyah"),0xFF09090B);
     val label get()=title.value

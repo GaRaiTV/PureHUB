@@ -76,7 +76,9 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
             }
         }
         val speed = prefs.appearance.speed
-        val glide = remember(speed) { tween<Float>(speed.duration(430), easing = FastOutSlowInEasing) }
+        val glide = remember(speed,prefs.appearance.reducedEffects) {
+            tween<Float>(if(prefs.appearance.reducedEffects) 0 else speed.duration(380), easing=FastOutSlowInEasing)
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val strip = if (pages.size>1) 38.dp else 12.dp
             // Keep the same ring size on adjacent pages. Reserve room for the
@@ -105,12 +107,12 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                     val now = liveTime(clock, page == pager.currentPage)
                     Column(Modifier.fillMaxWidth().graphicsLayer {
                         val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
-                        val travel = offset.absoluteValue
+                        val travel = if(look.reducedEffects) 0f else offset.absoluteValue
                         // Compress the outgoing page towards its outside edge. The incoming
                         // page expands into the free space at the same rate, tracking the finger.
                         scaleX = (1f-travel).coerceAtLeast(.001f)
                         scaleY = 1f - .20f * travel
-                        translationX = size.width * .5f * offset
+                        translationX = if(look.reducedEffects) 0f else size.width * .5f * offset
                         alpha = (1f - travel*travel).coerceIn(0f,1f)
                     },horizontalAlignment=Alignment.CenterHorizontally) {
                         Ring(habit,now,diameter=diameter)
@@ -174,7 +176,7 @@ fun Arc(value: Float, fg: Color = lime, weight: Weight = Weight.Regular, sweep: 
 // A large or unusually wide system face shrinks only when it would exceed its slot.
 @Composable
 fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontWeight,
-           tint: Color, lines: Int = 1, digits: Boolean = false) {
+           tint: Color, lines: Int = 1, digits: Boolean = false, compact: Boolean = false) {
     val density=LocalDensity.current
     val measure=rememberTextMeasurer()
     val style=TextStyle(fontFamily=FontFamily.Default,fontWeight=weight,textAlign=TextAlign.Center,
@@ -192,7 +194,7 @@ fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontW
         }
         candidate.sp
     }
-    Text(text,Modifier.width(width),style=style,color=tint,fontSize=size,maxLines=lines,softWrap=lines>1)
+    Text(text,if(compact) Modifier.widthIn(max=width) else Modifier.width(width),style=style,color=tint,fontSize=size,maxLines=lines,softWrap=lines>1)
 }
 
 @Composable
@@ -216,14 +218,10 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = n
         }
         Arc(reading.fraction,habit.tint,habit.style.weight,sweep)
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
-            val marked=habit.style.symbol!=Symbol.Default
             Row(verticalAlignment=Alignment.CenterVertically) {
-                if (marked) {
-                    Glyph(habit.mark,d*.078f,habit.tint)
-                    Spacer(Modifier.width(d*.016f))
-                }
-                Fitted(habit.label,d*(if(marked) .525f else .65f),d*.128f,(d.value*.072f).sp,
-                    FontWeight.Medium,secondary,lines=2)
+                HabitSymbol(habit, d*.079f, d*.023f)
+                Fitted(habit.label,d*.54f,d*.128f,(d.value*.072f).sp,
+                    FontWeight.Medium,secondary,lines=2,compact=true)
             }
             Spacer(Modifier.height(d*.018f))
             transition.PeriodLine(look) { scale ->
@@ -316,17 +314,38 @@ private fun GoalLine(habit: Habit, progress: Progress, arrow: Boolean) {
 fun HabitChooser(choices:List<Habit>, habit:Habit, select:(String)->Unit) {
     var menu by remember { mutableStateOf(false) }
     val tap = pulse()
-    Box {
+    val look = LocalAppearance.current
+    val rotation by animateFloatAsState(if(menu) 180f else 0f,
+        if(look.reducedEffects) snap() else tween(look.speed.duration(210)), label="Habit menu")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val menuWidth = maxWidth
         Row(Modifier.fillMaxWidth().panelMaterial(CircleShape)
-            .clickable(role = Role.Button) { tap(); menu = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(habit.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Glyph(Mark.Down, 21.dp)
+            .clickable(role=Role.Button) { tap(); menu=true }
+            .heightIn(min=50.dp).padding(horizontal=17.dp,vertical=6.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            HabitSymbol(habit,23.dp,11.dp)
+            Text(habit.label,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Medium)
+            Glyph(Mark.Down,21.dp,modifier=Modifier.graphicsLayer { rotationZ=rotation })
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = plate) {
+        val shape = RoundedCornerShape(22.dp)
+        DropdownMenu(expanded=menu,onDismissRequest={ menu=false },
+            modifier=Modifier.width(menuWidth).then(if(look.glass) Modifier.lens(shape,popup=true) else Modifier),
+            shape=shape, containerColor=if(look.glass) Color.Transparent else plate,
+            tonalElevation=0.dp, shadowElevation=if(look.reducedEffects) 0.dp else 7.dp,
+            offset=DpOffset(0.dp,5.dp)) {
             choices.forEach { h ->
-                DropdownMenuItem(text = { Text(h.label, color = if (h == habit) accent else ink) },
-                    onClick = { tap(); menu = false; select(h.id) })
+                val chosen=h.id==habit.id
+                Row(Modifier.padding(horizontal=7.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(if(chosen) accent.copy(.12f) else Color.Transparent)
+                    .clickable(role=Role.Button) { menu=false; if(!chosen) { tap(); select(h.id) } }
+                    .semantics { selected=chosen }
+                    .heightIn(min=50.dp).padding(horizontal=10.dp,vertical=7.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    HabitSymbol(h,23.dp,11.dp)
+                    Text(h.label,Modifier.weight(1f),fontSize=17.sp,color=ink,
+                        fontWeight=if(chosen) FontWeight.SemiBold else FontWeight.Normal)
+                    if(chosen) Glyph(Mark.Check,20.dp,accent)
+                }
             }
         }
     }

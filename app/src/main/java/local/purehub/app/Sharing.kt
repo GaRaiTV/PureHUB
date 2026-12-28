@@ -45,15 +45,18 @@ fun renderCard(context:Context,h:Habit,now:Instant,format:ShareSize,showName:Boo
     paint.shader=RadialGradient(1010f,height*.16f,920f,0x3d000000 or rgb,rgb,Shader.TileMode.CLAMP)
     canvas.drawRect(0f,0f,1080f,height.toFloat(),paint)
     paint.shader=null
-    fun label(text:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false,width:Float=940f) {
+    fun label(text:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false,width:Float=940f,icon:Boolean=false) {
         paint.style=Paint.Style.FILL
         paint.color=color
         paint.textAlign=Paint.Align.CENTER
         paint.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
         paint.textSize=size
+        val symbol=if(icon) size*1.12f else 0f
+        val leading=if(icon) symbol+size*.31f else 0f
         val actual=paint.measureText(text)
-        if(actual>width) paint.textSize=size*width/actual
-        canvas.drawText(text,x,y-(paint.ascent()+paint.descent())/2f,paint)
+        if(actual>width-leading) paint.textSize=size*(width-leading)/actual
+        if(icon) canvas.drawHabitMark(h,x-(paint.measureText(text)+leading-symbol)/2f,y,symbol,tint)
+        canvas.drawText(text,x+leading/2f,y-(paint.ascent()+paint.descent())/2f,paint)
     }
     val y=height*.52f
     val r=if(height==1080) 314f else if(height==1350) 368f else 425f
@@ -88,7 +91,7 @@ fun renderCard(context:Context,h:Habit,now:Instant,format:ShareSize,showName:Boo
         paint.color=white
         canvas.drawCircle(x,endY,paint.strokeWidth*.38f,paint)
     }
-    label(if(showName) h.label else loc("Мой результат","My progress","İlerlemem"),540f,y-r*.55f,r*.145f,soft,false,r*1.39f)
+    label(if(showName) h.label else loc("Мой результат","My progress","İlerlemem"),540f,y-r*.55f,r*.145f,soft,false,r*1.39f,icon=showName)
     label(days.toString(),540f,y,r*.71f,white,true,r*1.74f)
     label(unitDays(days),540f,y+r*.53f,r*.17f,tint,true)
     label(h.dateLabel,540f,y+r+(height-y-r)*.49f,46f,soft)
@@ -120,7 +123,7 @@ fun ShareResult(h:Habit,clock:Clock,back:()->Unit) {
     val now=remember { clock.instant() }
     val bitmap=remember(selected,showName,h) { renderCard(context,h,now,selected,showName) }
     TopBar(back=back)
-    Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(bottom=18.dp),
+    Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(bottom=LocalDockOverlay.current+18.dp),
         horizontalAlignment=Alignment.CenterHorizontally) {
         Heading(loc("Карточка достижения","Achievement card","Başarı kartı"))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {

@@ -259,37 +259,38 @@ private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(S
     val back=guardedBack(changed,cancel)
     Column(Modifier.fillMaxSize()) {
         TopBar(back=back)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            Heading(day.readable())
-            Text(h.label,color=secondary,fontSize=17.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(kind.title,fontWeight=FontWeight.Bold,
-                color=when(kind) { DayKind.Success->successColor; DayKind.Restart->resetColor; else->secondary })
-            if(kind==DayKind.Restart) {
-                h.journal.runs.filter { h.at(it.end).toLocalDate()==day }.forEach { run ->
-                    Text(h.at(run.end).format(DateTimeFormatter.ofPattern("HH:mm"))+
-                        " · ${daysText(run.days)}"+if (run.reason.isEmpty()) "" else " · "+run.reason)
-                    if(run.comment.isNotBlank()) Text(run.comment,color=secondary)
-                }
-            }
-            Section(loc("Настроение","Mood","Ruh hali")+(mood?.let { " · "+it.label } ?: ""))
-            Row(Modifier.fillMaxWidth().padding(bottom=12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
-                Mood.entries.forEach { item ->
-                    val picked=mood==item
-                    Box(Modifier.weight(1f).heightIn(min=48.dp).clip(CircleShape)
-                        .background(if(picked) moodColor.copy(.18f) else Color.Transparent)
-                        .clickable(role=Role.Checkbox) { mood=if(picked) null else item }
-                        .semantics { contentDescription=item.label; selected=picked },contentAlignment=Alignment.Center) {
-                        Text(item.face,fontSize=24.sp)
+        FormViewport(actions={ EditActions(changed,cancel) { save(note,mood) } }) { space ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=space+10.dp)) {
+                Heading(day.readable())
+                HabitTitle(h,color=secondary)
+                Spacer(Modifier.height(6.dp))
+                Text(kind.title,fontWeight=FontWeight.Bold,
+                    color=when(kind) { DayKind.Success->successColor; DayKind.Restart->resetColor; else->secondary })
+                if(kind==DayKind.Restart) {
+                    h.journal.runs.filter { h.at(it.end).toLocalDate()==day }.forEach { run ->
+                        Text(h.at(run.end).format(DateTimeFormatter.ofPattern("HH:mm"))+
+                            " · ${daysText(run.days)}"+if (run.reason.isEmpty()) "" else " · "+run.reason)
+                        if(run.comment.isNotBlank()) Text(run.comment,color=secondary)
                     }
                 }
+                Section(loc("Настроение","Mood","Ruh hali")+(mood?.let { " · "+it.label } ?: ""))
+                Row(Modifier.fillMaxWidth().padding(bottom=12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    Mood.entries.forEach { item ->
+                        val picked=mood==item
+                        Box(Modifier.weight(1f).heightIn(min=48.dp).clip(CircleShape)
+                            .background(if(picked) moodColor.copy(.18f) else Color.Transparent)
+                            .clickable(role=Role.Checkbox) { mood=if(picked) null else item }
+                            .semantics { contentDescription=item.label; selected=picked },contentAlignment=Alignment.Center) {
+                            Text(item.face,fontSize=24.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(note,{ if(it.length<=NOTE_LIMIT) note=it },modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=10,
+                    label={ Text(loc("Заметка к дню","Note for this day","Günün notu")) })
+                Text("${note.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
+                if(old!=null) TextButton(onClick={note=""}) { Text(loc("Очистить текст","Clear text","Metni temizle")) }
             }
-            OutlinedTextField(note,{ if(it.length<=NOTE_LIMIT) note=it },modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=10,
-                label={ Text(loc("Заметка к дню","Note for this day","Günün notu")) })
-            Text("${note.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
-            if(old!=null) TextButton(onClick={note=""}) { Text(loc("Очистить текст","Clear text","Metni temizle")) }
         }
-        EditActions(changed,cancel) { save(note,mood) }
     }
 }
 
@@ -334,29 +335,30 @@ fun RestartEditor(h:Habit,clock:Clock,cancel:()->Unit,confirm:(Instant,String,St
     val back=guardedBack(reason.isNotBlank() || comment.isNotBlank() || custom,cancel)
     Column(Modifier.fillMaxSize()) {
         TopBar(back=back)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            Heading(loc("Начать новую серию?","Start a new streak?","Yeni seri başlatılsın mı?"))
-            Text(h.label,fontSize=17.sp,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            if(error==null) Text(loc("Сохраним ${daysText(h.fullDays(event))} в истории. С выбранного момента начнётся новая серия.","We’ll keep ${daysText(h.fullDays(event))} in your history. A new streak will start at the time you select.","Geçmişe ${daysText(h.fullDays(event))} kaydedilecek. Yeni seri seçtiğin anda başlayacak."),
-                fontSize=15.sp,lineHeight=20.sp)
-            if(!custom) TextButton(onClick={ custom=true }) { Text(loc("Сейчас · Изменить дату и время","Now · Change date and time","Şimdi · Tarih ve saati değiştir")) }
-            else {
-                TextButton(onClick={
-                    DatePickerDialog(context,style,{_,y,m,d->day=LocalDate.of(y,m+1,d).toEpochDay()},
-                        date.year,date.monthValue-1,date.dayOfMonth).show()
-                }) { Text(date.readable()) }
-                TextButton(onClick={timeDialog(context,style,minute) { minute=it }}) { Text(minute.clockText()+" · "+h.zone) }
-                TextButton(onClick={custom=false}) { Text(loc("Указать текущее время","Use current time","Şimdiki saati kullan")) }
+        FormViewport(actions={ EditActions(error==null,cancel,loc("Начать заново","Start again","Yeniden başla")) { confirm(event,reason,comment) } }) { space ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=space+10.dp)) {
+                Heading(loc("Начать новую серию?","Start a new streak?","Yeni seri başlatılsın mı?"))
+                HabitTitle(h,weight=FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                if(error==null) Text(loc("Сохраним ${daysText(h.fullDays(event))} в истории. С выбранного момента начнётся новая серия.","We’ll keep ${daysText(h.fullDays(event))} in your history. A new streak will start at the time you select.","Geçmişe ${daysText(h.fullDays(event))} kaydedilecek. Yeni seri seçtiğin anda başlayacak."),
+                    fontSize=15.sp,lineHeight=20.sp)
+                if(!custom) TextButton(onClick={ custom=true }) { Text(loc("Сейчас · Изменить дату и время","Now · Change date and time","Şimdi · Tarih ve saati değiştir")) }
+                else {
+                    TextButton(onClick={
+                        DatePickerDialog(context,style,{_,y,m,d->day=LocalDate.of(y,m+1,d).toEpochDay()},
+                            date.year,date.monthValue-1,date.dayOfMonth).show()
+                    }) { Text(date.readable()) }
+                    TextButton(onClick={timeDialog(context,style,minute) { minute=it }}) { Text(minute.clockText()+" · "+h.zone) }
+                    TextButton(onClick={custom=false}) { Text(loc("Указать текущее время","Use current time","Şimdiki saati kullan")) }
+                }
+                if(error!=null) Text(error,color=MaterialTheme.colorScheme.error)
+                OutlinedTextField(reason,{if(it.length<=REASON_LIMIT) reason=it},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=4,
+                    label={Text(loc("Причина, если хочешь","Reason (optional)","Neden (isteğe bağlı)"))})
+                Text("${reason.length} / $REASON_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
+                OutlinedTextField(comment,{if(it.length<=NOTE_LIMIT) comment=it},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5,
+                    label={Text(loc("Комментарий (необязательно)","Comment (optional)","Yorum (isteğe bağlı)"))})
+                Text("${comment.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
             }
-            if(error!=null) Text(error,color=MaterialTheme.colorScheme.error)
-            OutlinedTextField(reason,{if(it.length<=REASON_LIMIT) reason=it},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=4,
-                label={Text(loc("Причина, если хочешь","Reason (optional)","Neden (isteğe bağlı)"))})
-            Text("${reason.length} / $REASON_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
-            OutlinedTextField(comment,{if(it.length<=NOTE_LIMIT) comment=it},modifier=Modifier.fillMaxWidth(),minLines=2,maxLines=5,
-                label={Text(loc("Комментарий (необязательно)","Comment (optional)","Yorum (isteğe bağlı)"))})
-            Text("${comment.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
         }
-        EditActions(error==null,cancel,loc("Начать заново","Start again","Yeniden başla")) { confirm(event,reason,comment) }
     }
 }

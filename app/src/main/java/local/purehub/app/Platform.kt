@@ -37,7 +37,7 @@ internal fun Context.openPage(habit: String?): PendingIntent {
     return PendingIntent.getActivity(this, 0, intent, FLAGS)
 }
 
-fun Context.post(message: Delivery): Boolean {
+fun Context.post(message: Delivery, habit: Habit? = null): Boolean {
     val manager = getSystemService(NotificationManager::class.java)
     val (channel,label) = if(message.reminder) "habits" to loc("Привычки","Habits","Alışkanlıklar") else when(message.id) {
         null -> "summary" to loc("Ежедневная сводка","Daily summary","Günlük özet")
@@ -48,6 +48,7 @@ fun Context.post(message: Delivery): Boolean {
     if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val notification = Notification.Builder(this, channel)
         .setSmallIcon(R.drawable.ic_notify)
+        .apply { if(habit!=null) setLargeIcon(habit.artwork(light=false, notification=true)) }
         .setContentTitle(getString(R.string.app_name))
         .setContentText(message.body.replace("\n", " · "))
         .setStyle(Notification.BigTextStyle().bigText(message.body))

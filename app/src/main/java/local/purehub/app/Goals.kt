@@ -145,7 +145,7 @@ fun GoalEditor(h:Habit,days:Long,cancel:()->Unit,apply:(Int?)->Unit) {
     val options=listOf(30,100,365,1000)
     AlertDialog(onDismissRequest=dialogDismiss(raw!=before?.toString().orEmpty(),cancel), title={ Text(loc("Личная цель","Personal goal","Kişisel hedef")) },text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("${h.label} · ${daysText(days)}",color=secondary)
+            HabitTitle(h,"${h.label} · ${daysText(days)}",secondary)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(raw,{ if(it.length<=5 && it.all { c -> c in '0'..'9' }) raw=it },
                 label={ Text(loc("Количество дней","Number of days","Gün sayısı")) },singleLine=true,modifier=Modifier.fillMaxWidth(),
@@ -170,7 +170,7 @@ private fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->
     val rate=parseRate(raw)?.let { Saving(it,unit) }
     AlertDialog(onDismissRequest=dialogDismiss(raw!=before?.input().orEmpty() || unit!=(before?.unit ?: MoneyUnit.RUB),cancel),title={Text(loc("Экономия","Savings","Tasarruf"))},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(h.label,color=secondary)
+            HabitTitle(h,color=secondary)
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(raw,{ if(it.length<=12) raw=it },singleLine=true,modifier=Modifier.fillMaxWidth(),
                 label={Text(loc("Прежние траты в день","Previous daily spending","Eski günlük harcama"))},isError=raw.isNotEmpty() && rate==null,
@@ -196,10 +196,8 @@ private fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->
 private fun Celebration(h:Habit,target:Int,close:()->Unit) {
     val t=remember { Animatable(0f) }
     val tone=h.tint
-    val tap=pulse()
     val speed=LocalAppearance.current.speed
     LaunchedEffect(Unit) {
-        tap()
         t.animateTo(1f,tween(speed.duration(960),easing=LinearEasing))
     }
     AlertDialog(onDismissRequest=close,icon={
@@ -225,7 +223,7 @@ private fun Celebration(h:Habit,target:Int,close:()->Unit) {
         }
     },title={Text(loc("Цель достигнута!","Goal achieved!","Hedefe ulaştın!"),textAlign=TextAlign.Center)},text={
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
-            Text(h.label,fontSize=17.sp,textAlign=TextAlign.Center)
+            HabitTitle(h)
             Text(daysText(target.toLong()),fontSize=26.sp,lineHeight=36.sp,fontWeight=FontWeight.Bold)
             Text(loc("Серия продолжается","Your streak continues","Serin devam ediyor"),color=secondary)
         }

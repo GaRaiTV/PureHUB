@@ -50,19 +50,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by model.state.collectAsStateWithLifecycle()
             val error by app.error.collectAsStateWithLifecycle()
-            val dark = when (prefs?.theme) {
+            val themeDark = when (prefs?.theme) {
                 ThemeMode.Dark, ThemeMode.Amoled -> true
                 ThemeMode.Light -> false
                 else -> isSystemInDarkTheme()
             }
+            var preview by remember { mutableStateOf<Appearance?>(null) }
+            val appearance=preview ?: prefs?.appearance ?: Appearance()
+            val dark=appearance.darkScene(themeDark)
             LaunchedEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
                     else SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY)
                 enableEdgeToEdge(style, style)
                 if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
             }
-            var preview by remember { mutableStateOf<Appearance?>(null) }
-            PureHUBTheme(dark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, preview ?: prefs?.appearance ?: Appearance()) {
+            PureHUBTheme(themeDark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, appearance) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().backdrop()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -239,8 +241,9 @@ class MainActivity : ComponentActivity() {
         GuardHost(exit) {
             Box(Modifier.widthIn(max=520.dp).fillMaxSize().padding(horizontal=17.dp)) {
                 if (showDock) {
-                    NavigationSurface(tab, { next -> exit.leave { navigate(next) } }, nested) {
-                        Column(Modifier.fillMaxSize().padding(bottom=if(nested) DockSpace else 0.dp), content=screen)
+                    val form=editor!=null || bell || personalize || extra==Extra.Restart || extra==Extra.Note
+                    NavigationSurface(tab, { next -> exit.leave { navigate(next) } }, nested,form) {
+                        Column(Modifier.fillMaxSize().padding(bottom=if(nested && !LocalAppearance.current.glass) DockSpace else 0.dp), content=screen)
                     }
                 } else {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),content=screen)

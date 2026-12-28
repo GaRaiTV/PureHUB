@@ -8,13 +8,16 @@
         android:paddingHorizontal="17dp" android:paddingVertical="9dp">
         <LinearLayout android:id="@+id/row1" android:orientation="horizontal"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/habit_icon1" android:layout_width="18dp"
+                android:layout_height="match_parent" android:layout_marginEnd="6dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
             <TextView android:id="@+id/name1" android:text="@string/preview_alcohol"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="55"
                 android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="normal" android:textSize="17sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
                 android:autoSizeMaxTextSize="17sp" android:autoSizeStepGranularity="1dp"/>
-            <TextView android:id="@+id/days1" android:text="@string/preview_a_days"
+            <TextView android:id="@+id/days1" android:layout_marginStart="5dp" android:text="@string/preview_a_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="45"
                 android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="bold" android:textSize="21sp"
@@ -23,13 +26,16 @@
         </LinearLayout>
         <LinearLayout android:id="@+id/row2" android:orientation="horizontal"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/habit_icon2" android:layout_width="18dp"
+                android:layout_height="match_parent" android:layout_marginEnd="6dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
             <TextView android:id="@+id/name2" android:text="@string/preview_smoke"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="55"
                 android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="normal" android:textSize="17sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
                 android:autoSizeMaxTextSize="17sp" android:autoSizeStepGranularity="1dp"/>
-            <TextView android:id="@+id/days2" android:text="@string/preview_b_days"
+            <TextView android:id="@+id/days2" android:layout_marginStart="5dp" android:text="@string/preview_b_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="45"
                 android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="bold" android:textSize="21sp"
@@ -38,13 +44,16 @@
         </LinearLayout>
         <LinearLayout android:id="@+id/row3" android:orientation="horizontal"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/habit_icon3" android:layout_width="18dp"
+                android:layout_height="match_parent" android:layout_marginEnd="6dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
             <TextView android:id="@+id/name3" android:text="@string/preview_sugar"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="55"
                 android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="normal" android:textSize="17sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
                 android:autoSizeMaxTextSize="17sp" android:autoSizeStepGranularity="1dp"/>
-            <TextView android:id="@+id/days3" android:text="@string/preview_c_days"
+            <TextView android:id="@+id/days3" android:layout_marginStart="5dp" android:text="@string/preview_c_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="45"
                 android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="bold" android:textSize="21sp"
@@ -53,13 +62,16 @@
         </LinearLayout>
         <LinearLayout android:id="@+id/row4" android:orientation="horizontal"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/habit_icon4" android:layout_width="18dp"
+                android:layout_height="match_parent" android:layout_marginEnd="6dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
             <TextView android:id="@+id/name4" android:text="@string/preview_walk"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="55"
                 android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="normal" android:textSize="17sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
                 android:autoSizeMaxTextSize="17sp" android:autoSizeStepGranularity="1dp"/>
-            <TextView android:id="@+id/days4" android:text="@string/preview_d_days"
+            <TextView android:id="@+id/days4" android:layout_marginStart="5dp" android:text="@string/preview_d_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="45"
                 android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="bold" android:textSize="21sp"
@@ -68,13 +80,16 @@
         </LinearLayout>
         <LinearLayout android:id="@+id/row5" android:orientation="horizontal"
             android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/habit_icon5" android:layout_width="18dp"
+                android:layout_height="match_parent" android:layout_marginEnd="6dp" android:scaleType="fitCenter"
+                android:importantForAccessibility="no" android:contentDescription="@null"/>
             <TextView android:id="@+id/name5" android:text="@string/preview_coffee"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="55"
                 android:gravity="start|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="normal" android:textSize="17sp"
                 android:autoSizeTextType="uniform" android:autoSizeMinTextSize="6dp"
                 android:autoSizeMaxTextSize="17sp" android:autoSizeStepGranularity="1dp"/>
-            <TextView android:id="@+id/days5" android:text="@string/preview_e_days"
+            <TextView android:id="@+id/days5" android:layout_marginStart="5dp" android:text="@string/preview_e_days"
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="45"
                 android:gravity="end|center_vertical" android:textColor="#FFFFFF" android:maxLines="1"
                 android:includeFontPadding="false" android:textStyle="bold" android:textSize="21sp"
