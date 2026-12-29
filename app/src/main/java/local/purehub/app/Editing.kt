@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +79,33 @@ fun dialogDismiss(dirty:Boolean,cancel:()->Unit):()->Unit {
     return { if(dirty) ask=true else cancel() }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun unobstructedFocus(space:Dp):BringIntoViewSpec {
+    val obstructed=with(LocalDensity.current) { space.toPx() }
+    val parent=LocalBringIntoViewSpec.current
+    return remember(obstructed,parent) {
+        object: BringIntoViewSpec {
+            override fun calculateScrollDistance(offset:Float,size:Float,containerSize:Float):Float =
+                parent.calculateScrollDistance(offset,size,(containerSize-obstructed).coerceAtLeast(1f))
+        }
+    }
+}
+
+// Keep keyboard and accessibility focus above the dock while allowing the
+// background to extend to the window edge. The horizontal pager keeps its own width.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun HomeScroll(scroll:ScrollState,content:@Composable BoxScope.()->Unit) {
+    val parent=LocalBringIntoViewSpec.current
+    val bottom=DockSpace
+    CompositionLocalProvider(LocalBringIntoViewSpec provides unobstructedFocus(bottom)) {
+        Box(Modifier.fillMaxSize().verticalScroll(tabScroll(scroll)).padding(top=8.dp,bottom=bottom)) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides parent) { content() }
+        }
+    }
+}
+
 // The editor scrolls under both rows of glass. Measure the actions separately
 // so large fonts, wrapped labels and the keyboard cannot hide the final field.
 @OptIn(ExperimentalFoundationApi::class)
@@ -87,18 +116,11 @@ internal fun FormViewport(actions: @Composable () -> Unit, body: @Composable (Dp
     var height by remember { mutableIntStateOf(0) }
     val actionHeight=with(LocalDensity.current) { height.toDp() }
     val space=if(floats) dock+actionHeight+6.dp else 0.dp
-    val obstructed=with(LocalDensity.current) { space.toPx() }
-    val parent=LocalBringIntoViewSpec.current
-    val focus=remember(obstructed,parent) {
-        object: BringIntoViewSpec {
-            override fun calculateScrollDistance(offset:Float,size:Float,containerSize:Float):Float =
-                parent.calculateScrollDistance(offset,size,(containerSize-obstructed).coerceAtLeast(1f))
-        }
-    }
+    val focus=unobstructedFocus(space)
     Box(Modifier.fillMaxSize()) {
         val edge=if(floats) Modifier.frostedEdge(actionHeight) else Modifier.padding(bottom=actionHeight)
         Box(Modifier.fillMaxSize().then(edge)) {
-            CompositionLocalProvider(LocalBringIntoViewSpec provides if(floats) focus else parent) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides focus) {
                 body(space)
             }
         }

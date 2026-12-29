@@ -1,14 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="27" />
     <application android:name=".HubApp" android:label="@string/app_name"
         android:icon="@mipmap/purehub" android:theme="@style/PureHUBTheme"
         android:allowBackup="false" android:fullBackupContent="false"
-        android:dataExtractionRules="@xml/no_backup" android:supportsRtl="true"
-        tools:targetApi="31">
+        android:dataExtractionRules="@xml/no_backup" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.cards"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_cards"/>

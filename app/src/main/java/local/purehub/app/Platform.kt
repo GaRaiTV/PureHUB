@@ -71,19 +71,22 @@ fun Context.post(message: Delivery, habit: Habit? = null): Boolean {
     return false
 }
 
-private fun BroadcastReceiver.async(context: Context, requested:Set<Int>?=null,edit: Edit = { it }) {
+private fun BroadcastReceiver.async(context: Context, requested:Set<Int>?=null,forceAlarm:Boolean=false,edit: Edit = { it }) {
     val result = goAsync()
     val app = context.applicationContext as HubApp
     app.io.launch {
-        try { app.refresh(requested,edit) } finally { result?.finish() }
+        try { app.refresh(requested,edit,forceAlarm) } finally { result?.finish() }
     }
 }
 
 class Wake : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            UPDATE, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_DATE_CHANGED -> async(context)
+            UPDATE, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> async(context,forceAlarm=true)
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_DATE_CHANGED -> {
+                (context.applicationContext as HubApp).wallRevision.intValue++
+                async(context,forceAlarm=true)
+            }
         }
     }
 }
@@ -126,7 +129,7 @@ internal fun Context.pinWidget(ids:List<String>,look:WidgetLook):Boolean {
     val provider=widgetTypes.entries.first { it.value==look.format }.key
     val intent=Intent(this,PinResult::class.java).setAction("local.purehub.PIN."+java.util.UUID.randomUUID())
         .putStringArrayListExtra("ids",ArrayList(ids)).putExtra("look",Json.encodeToString(look))
-    val flags=PendingIntent.FLAG_ONE_SHOT or if(Build.VERSION.SDK_INT>=31) PendingIntent.FLAG_MUTABLE else 0
+    val flags=PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
     val callback=PendingIntent.getBroadcast(this,0,intent,flags)
     return manager.requestPinAppWidget(ComponentName(this,provider),null,callback).also { if(!it) callback.cancel() }
 }
@@ -159,20 +162,18 @@ val widgetTypes: Map<Class<out HubWidget>, WidgetFormat> = linkedMapOf(
 internal data class WidgetRow(val id:String,val label:String,val epoch:Long?,val zone:String,
     val days:Long,val style:CounterStyle,val scale:Scale,val goal:Int?,val date:Long?)
 internal data class WidgetSnapshot(val format:WidgetFormat,val look:WidgetLook?,val size:WidgetSize,
-    val locale:Language,val scale:Float,val rows:List<WidgetRow>,val event:Countdown?,val tick:Long?)
+    val locale:Language,val scale:Float,val rows:List<WidgetRow>,val event:Countdown?,
+    val timerLabel:TimerLabel?,val ringCount:Long?,val ringArc:Int?)
 internal fun Prefs.widgetSnapshot(id:Int,f:WidgetFormat,size:WidgetSize,fontScale:Float,now:Instant):WidgetSnapshot {
     val event=countdown.takeIf { f==WidgetFormat.Timer }
-    val fields=rows(id).take(f.slots).map { h ->
+    val selected=rows(id).take(f.slots)
+    val fields=selected.map { h ->
         WidgetRow(h.id,h.label,h.epoch,h.zone,h.fullDays(now),h.style,h.scale,h.journal.target,
             if(f==WidgetFormat.Quote) h.at(now.epochSecond).toLocalDate().toEpochDay() else null)
     }
-    val tick=when {
-        f==WidgetFormat.Ring -> now.epochSecond/60
-        event!=null && now.epochSecond<event.begin -> -(event.begin-now.epochSecond+59)/60
-        event!=null && now.epochSecond<event.end -> (event.end-now.epochSecond+59)/60
-        else -> null
-    }
-    return WidgetSnapshot(f,looks[id],size,language,fontScale,fields,event,tick)
+    val timer=event?.let { timerLabel(it,now) }
+    val ring=if(f==WidgetFormat.Ring) selected.firstOrNull()?.reading(now) else null
+    return WidgetSnapshot(f,looks[id],size,language,fontScale,fields,event,timer,ring?.count,ring?.arcTenths)
 }
 
 internal fun HubApp.drawWidgets(prefs: Prefs, now: Instant,requested:Set<Int> = emptySet()) {

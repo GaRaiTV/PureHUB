@@ -6,6 +6,14 @@ import android.content.Intent
 import android.widget.FrameLayout
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.time.Instant
 
 val WidgetFormat.caption get()=when(this) {
@@ -59,11 +66,20 @@ fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
     var help by remember { mutableStateOf(false) }
     val time=remember { Instant.parse("2026-12-28T10:18:02Z") }
     val example=remember { galleryExample(time) }
-    LifecycleResumeEffect(Unit) {
-        placed=widgetTypes.flatMap { (type,f)->manager.getAppWidgetIds(ComponentName(context,type)).map { it to f } }
-        onPauseOrDispose {}
+    val owner=LocalLifecycleOwner.current
+    LaunchedEffect(owner,manager) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            placed=withContext(Dispatchers.IO) {
+                widgetTypes.flatMap { (type,f) ->
+                    runCatching { manager.getAppWidgetIds(ComponentName(context,type)) }
+                        .getOrDefault(intArrayOf()).map { it to f }
+                }
+            }
+        }
     }
-    val galleryScroll=rememberScrollState()
+    val galleryScroll=rememberLazyListState()
+    val formats=remember { widgetTypes.values.toList() }
+    val previews=remember { Semaphore(1) }
     if(editing!=null) {
         Column(Modifier.fillMaxSize().padding(bottom=LocalDockOverlay.current)) {
             WidgetEditor(prefs,-1,editing!!,configureHabits=manage,dismiss={editing=null}) { ids,look ->
@@ -72,21 +88,33 @@ fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
         }
     } else {
     TopBar(back=close)
-    Column(Modifier.fillMaxSize().verticalScroll(galleryScroll).padding(bottom=LocalDockOverlay.current+24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("gallery"),state=galleryScroll,
+        contentPadding=PaddingValues(bottom=LocalDockOverlay.current+24.dp)) {
+        item("intro") { Column {
         Heading(loc("Виджеты","Widgets","Widget’lar"))
         Section(loc("Все дизайны · 9","All designs · 9","Tüm tasarımlar · 9"))
         Text(loc("В примерах показаны условные данные. Нажми «Добавить», чтобы выбрать свои счётчики и оформление. Виджеты видны и при защите входа.","Previews use sample data. Tap Add to customise. Widgets remain visible with app lock.","Önizlemeler örnek veriler kullanır. Özelleştirmek için Ekle’ye dokun. Kilitliyken widget görünür."),
             color=secondary,fontSize=14.sp,modifier=Modifier.padding(7.dp))
-        widgetTypes.values.forEach { f ->
-            key(f) {
+        } }
+        items(formats,key={it.name}) { f ->
+            Column {
                 Panel {
                     Column(Modifier.padding(12.dp)) {
                         Text(f.caption,fontSize=18.sp,fontWeight=FontWeight.Bold)
                         Spacer(Modifier.height(9.dp))
-                        val look=remember { newLook(f) }
-                        val size=f.normalSize()
-                        val views=remember { context.widgetViews(example.configure(-1,example.sampleRows(f),look),
-                            -1,f,time,WidgetGlass.render(look,f.wide,size.width,size.height-if(look.showCaption) 20 else 0),size) }
+                        val font=LocalConfiguration.current.fontScale
+                        val preview by produceState<android.widget.RemoteViews?>(null,f,font,language) {
+                            // Construct bitmaps only for composed cells, at most one at a time.
+                            val app=context.applicationContext
+                            value=withContext(Dispatchers.Default) {
+                                previews.withPermit {
+                                    val look=newLook(f)
+                                    val size=f.normalSize()
+                                    val bg=WidgetImages.background(look,f.wide,size.width,size.height-if(look.showCaption) 20 else 0)
+                                    app.widgetViews(example.configure(-1,example.sampleRows(f),look),-1,f,time,bg,size)
+                                }
+                            }
+                        }
                         val width=when(f) {
                             WidgetFormat.Tiny -> 84.dp
                             WidgetFormat.Pair -> 184.dp
@@ -97,8 +125,13 @@ fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
                         Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
                             listOf(Color(0xff153875),Color(0xff358b9c),Color(0xffb7d6c8))),
                             RoundedCornerShape(17.dp)).padding(10.dp),contentAlignment=Alignment.Center) {
-                            AndroidView(factory={ c -> FrameLayout(c).apply { addView(views.apply(c,this)) } },
-                                modifier=Modifier.widthIn(max=width).fillMaxWidth().aspectRatio(f.ratio))
+                            val frame=Modifier.widthIn(max=width).fillMaxWidth().aspectRatio(f.ratio)
+                            val views=preview
+                            if(views==null) Spacer(frame)
+                            else key(views) {
+                                AndroidView(factory={ c -> FrameLayout(c).apply { addView(views.apply(c,this)) } },
+                                    modifier=frame.testTag("preview-"+f.name))
+                            }
                         }
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                             Text(f.label.substringBefore(" ·"),Modifier.weight(1f),color=secondary,fontSize=16.sp)
@@ -115,6 +148,7 @@ fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
                 Spacer(Modifier.height(12.dp))
             }
         }
+        item("instances") { Column {
         if(placed.isNotEmpty()) {
             Section(loc("На рабочем столе","On the home screen","Ana ekranda"))
             Panel {
@@ -140,6 +174,7 @@ fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
             }
         }
         TextButton(onClick={help=true}) { Text(loc("Как добавить вручную","How to add manually","Elle ekleme")) }
+        } }
     }
     }
     if(help) AlertDialog(onDismissRequest={help=false},title={Text(loc("Добавить виджет","Add widget","Widget ekle"))},

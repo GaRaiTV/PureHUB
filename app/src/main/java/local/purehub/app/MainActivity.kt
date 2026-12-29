@@ -6,10 +6,11 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
-import android.os.Build
+import android.view.MotionEvent
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import androidx.activity.*
+import androidx.core.view.doOnPreDraw
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -26,6 +27,23 @@ enum class Extra { Counters, Gallery, About, Support, Share, Restart, Note, Help
 
 class MainActivity : ComponentActivity() {
     val guard=AppGuard(this)
+    private val renderer=AdaptiveRendering(this)
+
+    override fun dispatchTouchEvent(ev:MotionEvent):Boolean {
+        renderer.input()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if (level in 1..19 || level>20) renderer.pressure()
+    }
+
+    override fun onPause() {
+        renderer.pause()
+        resumeGeneration++
+        super.onPause()
+    }
     private val model by viewModels<HubModel>()
     private val app get() = application as HubApp
     private var launch by mutableIntStateOf(0)
@@ -39,6 +57,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Read while Android prepares the window. The guard still gates all UI.
+        val initialState=model.state
         guard.start()
         initialHabit=if(savedInstanceState==null) intent.getStringExtra(HABIT) else savedInstanceState.getString(HABIT)
         initialRoute=if(savedInstanceState==null) intent.getStringExtra(ROUTE) else savedInstanceState.getString(ROUTE)
@@ -51,7 +71,7 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            val prefs by model.state.collectAsStateWithLifecycle()
+            val prefs by initialState.collectAsStateWithLifecycle()
             val error by app.error.collectAsStateWithLifecycle()
             val themeDark = when (prefs?.theme) {
                 ThemeMode.Dark, ThemeMode.Amoled -> true
@@ -59,14 +79,19 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             var preview by remember { mutableStateOf<Appearance?>(null) }
-            val appearance=preview ?: prefs?.appearance ?: Appearance()
+            val chosen=preview ?: prefs?.appearance ?: Appearance()
+            val cost=renderer.cost
+            val appearance=remember(chosen,cost) {
+                if(cost==DrawCost.Flat) chosen.copy(reducedEffects=true) else chosen.automatic()
+            }
             val dark=appearance.darkScene(themeDark)
             LaunchedEffect(dark) {
                 val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
                     else SystemBarStyle.light(Color.TRANSPARENT, Color.DKGRAY)
                 enableEdgeToEdge(style, style)
-                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
+                window.isNavigationBarContrastEnforced=false
             }
+            CompositionLocalProvider(LocalDrawCost provides cost) {
             PureHUBTheme(themeDark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, appearance, prefs?.regularFeedback==true) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().backdrop()
@@ -86,6 +111,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -110,10 +136,18 @@ class MainActivity : ComponentActivity() {
         guard.background()
         super.onStop()
     }
+    private var resumeGeneration=0L
     override fun onResume() {
         guard.start()
         super.onResume()
-        app.commit()
+        renderer.resume()
+        // Reconcile scheduled work after the window's first traversal. The
+        // visible count already uses current wall time. Never enqueue stale
+        // on-resume work if a credential prompt or another activity takes over.
+        val generation=++resumeGeneration
+        window.decorView.doOnPreDraw { view ->
+            view.post { if(resumeGeneration==generation) app.commit() }
+        }
     }
 
     @Composable
@@ -208,6 +242,10 @@ class MainActivity : ComponentActivity() {
                 manage -> manage = false
                 else -> tab = Tab.Home
             }
+        }
+        DisposableEffect(tab,extra,editor,bell,inbox,personalize,manage) {
+            renderer.boundary()
+            onDispose { }
         }
         val showDock=prefs.ready && widgetId==0
         val nested=editor!=null || bell || extra!=null || inbox || personalize

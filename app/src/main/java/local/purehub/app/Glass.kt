@@ -82,7 +82,7 @@ fun Modifier.backdrop():Modifier {
         val dusk=light(lerp(main,upper,.63f),.82f,1.04f,.72f)
         onDrawBehind {
             drawRect(field)
-            if(!look.reducedEffects) { drawRect(sky);drawRect(dew);drawRect(dusk) }
+            drawRect(sky);drawRect(dew);drawRect(dusk)
         }
     }
 }
@@ -99,7 +99,7 @@ fun Modifier.lens(shape:Shape,dock:Boolean=false,popup:Boolean=false):Modifier {
     val look=LocalAppearance.current
     val dark=ink.luminance()>.5f
     val pure=LocalAmoled.current
-    val light=if(look.reducedEffects) 0f else look.shine/100f
+    val light=look.shine/100f
     val palette=LocalGlass.current
     val base=palette.sheet
     val shade=palette.edge
@@ -125,7 +125,7 @@ fun Modifier.lens(shape:Shape,dock:Boolean=false,popup:Boolean=false):Modifier {
             Color.White.copy(if(dark) .12f+.41f*light else .45f+.55f*light),
             shade.copy(if(dark) .12f else .23f),Color.White.copy(.08f+light*.24f),shade.copy(.21f)))
     }
-    val surface=if(!dock && !popup && !pure && !look.reducedEffects)
+    val surface=if(!dock && !popup && !pure && LocalDrawCost.current==DrawCost.Full && !look.reducedEffects)
         shadow(3.dp,shape,clip=false,ambientColor=Color.Black.copy(.07f),spotColor=Color.Black.copy(.09f)) else this
     return surface.clip(shape).background(fill).border(1.dp,rim,shape)
 }

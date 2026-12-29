@@ -20,8 +20,11 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
 import androidx.compose.ui.text.font.FontWeight
 
+
+private data class PreviewRequest(val prefs:Prefs,val ids:List<String>,val style:WidgetLook)
 
 @Composable
 fun WidgetSetup(prefs: Prefs, widgetId: Int, configureHabits: () -> Unit, save: (List<String>, WidgetLook) -> Unit) {
@@ -88,9 +91,23 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
     val initialSelection=prefs.widgets[widgetId]?.filter { it in active }?.take(limit)
     val changed=look!=base.copy(format=format) || selected!=(initialSelection ?: active.take(limit))
     val up=guardedBack(changed,cancel)
-    val size=remember(widgetId,format) { if(widgetId>0) app.widgetSize(widgetId,format) else format.normalSize() }
-    val background by produceState<android.graphics.Bitmap?>(null,look.copy(number=100,caption=""),size) {
-        value=withContext(Dispatchers.Default) { WidgetGlass.render(look,wide,size.width,size.height-if(showCaption && size.height>=62) 20 else 0) }
+    val config=LocalConfiguration.current
+    val size=remember(widgetId,format,config) { if(widgetId>0) app.widgetSize(widgetId,format) else format.normalSize() }
+    // Only one worker renders slider changes. Drop superseded positions instead of
+    // rebuilding both background and view hierarchy on every pointer movement.
+    val request=rememberUpdatedState(PreviewRequest(prefs,selected.toList(),look))
+    val preview by produceState<android.widget.RemoteViews?>(null,widgetId,format,size,config) {
+        snapshotFlow { request.value }.conflate().collect { change ->
+            if(!timer && change.ids.isEmpty()) { value=null;return@collect }
+            val views=withContext(Dispatchers.Default) {
+                val style=change.style
+                val h=size.height-if(style.showCaption && size.height>=62) 20 else 0
+                val bg=WidgetImages.background(style,wide,size.width,h)
+                val state=change.prefs.configure(widgetId,change.ids,style)
+                app.widgetViews(state,widgetId,format,app.clock.instant(),bg,size)
+            }
+            if(change==request.value) value=views
+        }
     }
     val compact=LocalConfiguration.current.screenHeightDp<660 || LocalConfiguration.current.fontScale>1.25f
     val scroll=rememberScrollState()
@@ -106,7 +123,7 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
         Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xff283f6a),
             Color(0xffb7c9de),Color(0xffd3a58b))),RoundedCornerShape(24.dp)).padding(12.dp),
             contentAlignment=Alignment.Center) {
-            val backdrop=background
+            val view=preview
             val width=when(format) {
                 WidgetFormat.Tiny -> 78.dp
                 WidgetFormat.Square,WidgetFormat.Ring -> 163.dp
@@ -115,12 +132,16 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                 else -> 348.dp
             }
             val frame=Modifier.widthIn(max=minOf(width,(245f*size.width/size.height).dp)).fillMaxWidth().aspectRatio(size.width.toFloat()/size.height)
-            if ((timer || selected.isNotEmpty()) && backdrop!=null) {
+            if ((timer || selected.isNotEmpty()) && view!=null) {
                 AndroidView(factory={ FrameLayout(it) },modifier=frame,update={ container ->
-                    val state=prefs.configure(widgetId,selected,look)
-                    val view=app.widgetViews(state,widgetId,format,app.clock.instant(),backdrop,size)
-                    container.removeAllViews()
-                    container.addView(view.apply(container.context,container))
+                    val current=container.getChildAt(0)
+                    if(current!=null && container.tag==view.layoutId) {
+                        view.reapply(container.context,current)
+                    } else {
+                        container.removeAllViews()
+                        container.addView(view.apply(container.context,container))
+                        container.tag=view.layoutId
+                    }
                 })
             } else Box(frame,contentAlignment=Alignment.Center) {
                 if (!timer && selected.isEmpty()) Text(loc("Выбери счётчик","Choose a counter","Sayaç seç"),color=Color.Black)

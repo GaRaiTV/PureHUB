@@ -55,7 +55,7 @@ import kotlin.math.min
 @Composable
 fun liveTime(clock: Clock, visible: Boolean): Instant {
     val owner = LocalLifecycleOwner.current
-    val now by produceState(clock.instant(), visible, owner, clock) {
+    val now by produceState(remember(clock) {clock.instant()}, visible, owner, clock) {
         if (visible) owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 value = clock.instant()
@@ -64,6 +64,48 @@ fun liveTime(clock: Clock, visible: Boolean): Instant {
         }
     }
     return now
+}
+
+// Wall-clock boundaries for content that has no seconds display. Calendar dates
+// follow the original time zone while elapsed days always last 24 hours.
+internal fun nextSummary(now:Instant,habits:List<Habit>,zone:ZoneId,awards:Boolean):Instant {
+    fun midnight(z:ZoneId)=now.atZone(z).toLocalDate().plusDays(1).atStartOfDay(z).toInstant()
+    var next=midnight(zone)
+    for(h in habits) {
+        if(!h.active) continue
+        next=minOf(next,h.nextDay(now),midnight(ZoneId.of(h.zone)))
+        if(awards) {
+            val goal=h.progress(now).next.at
+            val diff=goal.epochSecond-now.epochSecond
+            val boundary=goal.minusSeconds(((diff-1)/DAY)*DAY)
+            next=minOf(next,boundary)
+        }
+    }
+    return next
+}
+
+@Composable
+internal fun summaryTime(clock:Clock,habits:List<Habit>,visible:Boolean=true,awards:Boolean=false):Instant {
+    val owner=LocalLifecycleOwner.current
+    val app=androidx.compose.ui.platform.LocalContext.current.applicationContext as HubApp
+    val revision=app.wallRevision.intValue
+    val now by produceState(remember(clock) { clock.instant() },owner,clock,habits,visible,awards,revision) {
+        if(visible) owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while(true) {
+                val current=clock.instant()
+                value=current
+                val next=nextSummary(current,habits,ZoneId.systemDefault(),awards)
+                delay((next.toEpochMilli()-current.toEpochMilli()).coerceAtLeast(1L))
+            }
+        }
+    }
+    return now
+}
+
+// Only this scope subscribes to one-second ticks on the home page.
+@Composable
+private fun LiveRing(h:Habit,clock:Clock,visible:Boolean,diameter:Dp,edit:()->Unit) {
+    Ring(h,liveTime(clock,visible),diameter=diameter,onEdit=edit)
 }
 
 @Composable
@@ -79,29 +121,30 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                 select(pages[index].id)
             }
         }
-        val speed = prefs.appearance.speed
-        val glide = remember(speed,prefs.appearance.reducedEffects) {
-            tween<Float>(if(prefs.appearance.reducedEffects) 0 else speed.duration(380), easing=FastOutSlowInEasing)
+        val look=LocalAppearance.current
+        val speed = look.speed
+        val glide = remember(speed,look.reducedEffects) {
+            tween<Float>(if(look.reducedEffects) 0 else speed.duration(380), easing=FastOutSlowInEasing)
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val strip = if (pages.size>1) 38.dp else 12.dp
+            val strip = if (pages.size>1) 48.dp else 12.dp
             // Keep the same ring size on adjacent pages. Reserve room for the
             // tallest card stack, but allow scrolling instead of shrinking text.
-            val look=prefs.appearance
             val cards=pages.maxOf { h ->
                 val goal=look.showGoal && h.journal.target!=null
                 val saving=look.showSavings && h.journal.saving!=null
                 (if(goal) 94 else 0)+(if(saving) 72 else 0)+
                     (if((look.showGoal && !goal) || (look.showSavings && !saving)) 58 else 0)
             }
-            val stacked=maxWidth<340.dp || LocalDensity.current.fontScale>1.08f || language==Language.TR
+            val split=supportSplit(maxWidth)
+            val stacked=split==null
             val reserve=DockSpace+strip+(8+45+48+cards+(if(look.motivation) 74 else 0)+
                 (if(stacked) 114 else 58)).dp
             val diameter = minOf(332.dp, maxWidth*(if(look.showSavings) .815f else .84f),
                 (maxHeight*(if(look.showSavings) .42f else .445f)).coerceAtLeast(206.dp),
                 (maxHeight-reserve).coerceAtLeast(218.dp))
             // The dot strip is anchored to the ring's bounds, outside the compressed pages.
-            Box(Modifier.fillMaxSize().verticalScroll(tabScroll(scroll)).padding(top=8.dp, bottom=DockSpace)) {
+            HomeScroll(scroll) {
                 HorizontalPager(state=pager, modifier=Modifier.fillMaxWidth(), key={ pages[it].id },
                     flingBehavior=PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
                     verticalAlignment=Alignment.Top) { page ->
@@ -109,7 +152,8 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                     // Begin the transition on touch, without waiting for disk and widget updates.
                     var period by remember(stored.id) { mutableStateOf(stored.scale) }
                     val habit=remember(stored,period) { stored.copy(scale=period) }
-                    val now = liveTime(clock, page == pager.currentPage)
+                    val focused=page==pager.currentPage
+                    val now=summaryTime(clock,listOf(stored),focused)
                     Column(Modifier.fillMaxWidth().graphicsLayer {
                         val offset = (pager.currentPage-page + pager.currentPageOffsetFraction).coerceIn(-1f,1f)
                         val travel = if(look.reducedEffects) 0f else offset.absoluteValue
@@ -120,7 +164,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                         translationX = if(look.reducedEffects) 0f else size.width * .5f * offset
                         alpha = (1f - travel*travel).coerceIn(0f,1f)
                     },horizontalAlignment=Alignment.CenterHorizontally) {
-                        Ring(habit,now,diameter=diameter,onEdit={ tap(); edit(habit.id) })
+                        LiveRing(habit,clock,focused,diameter) { tap(); edit(habit.id) }
                         Spacer(Modifier.height(strip))
                         ScalePicker(period) { next ->
                             period=next
@@ -139,7 +183,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                             Motivation(habit,now)
                         }
                         Spacer(Modifier.height(10.dp))
-                        SupportActions({more(Extra.Help,habit.id)}) { more(Extra.Restart,habit.id) }
+                        SupportActions(split,{more(Extra.Help,habit.id)}) { more(Extra.Restart,habit.id) }
                     }
                 }
                 if (pages.size>1) Box(Modifier.align(Alignment.TopCenter).padding(top=diameter)) {
@@ -156,7 +200,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
 fun Arc(value: Float, fg: Color = lime, weight: Weight = Weight.Regular, sweep: State<Float>? = null) {
     val look=LocalAppearance.current
     val bg=if(look.glass) ink.copy(if(ink.luminance()>.5f) .16f else .11f) else track
-    val glow=look.glass && !look.reducedEffects && look.shine>0
+    val glow=LocalDrawCost.current==DrawCost.Full && look.glass && !look.reducedEffects && look.shine>0
     Canvas(Modifier.fillMaxSize()) {
         val fraction=sweep?.value ?: value
         val thickness=size.minDimension*weight.ratio
@@ -204,7 +248,8 @@ fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontW
 
 @Composable
 fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = null, onEdit:(()->Unit)?=null) {
-    val reading=habit.reading(now)
+    val reading=remember(habit,now) { habit.reading(now) }
+    val detail=reading.detail
     val n=reading.count
     val unit=habit.scale.unit(n)
     val bounds=if (diameter!=null) Modifier.size(diameter) else Modifier.widthIn(max=if(preview) 182.dp else 354.dp).fillMaxWidth(if(preview) 1f else .82f).aspectRatio(1f)
@@ -216,7 +261,7 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = n
     }
     BoxWithConstraints(bounds.then(gesture).clearAndSetSemantics {
             if(onEdit!=null) onLongClick(label=editLabel) { onEdit(); true }
-            contentDescription="${habit.label}, $n $unit, ${reading.detail}"
+            contentDescription="${habit.label}, $n $unit, ${detail}"
             progressBarRangeInfo=ProgressBarRangeInfo(reading.fraction,0f..1f)
         },contentAlignment=Alignment.Center) {
         val d=maxWidth
@@ -247,7 +292,7 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = n
             Spacer(Modifier.height(d*.017f))
             transition.PeriodLine(look) { scale ->
                 val display=if(scale==habit.scale) reading else habit.copy(scale=scale).reading(now)
-                Fitted(display.detail,d*.59f,d*.09f,(d.value*.069f).sp,FontWeight.Medium,secondary,digits=true)
+                Fitted(if(scale==habit.scale) detail else display.detail,d*.59f,d*.09f,(d.value*.069f).sp,FontWeight.Medium,secondary,digits=true)
             }
         }
     }
@@ -372,8 +417,8 @@ fun HabitChooser(choices:List<Habit>, habit:Habit, select:(String)->Unit) {
 
 @Composable
 fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, more:(Extra,String)->Unit) {
-    val now = liveTime(clock, true)
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
+    val now=summaryTime(clock,listOf(habit),awards=true)
     val progress = remember(habit,now.epochSecond) { habit.progress(now,showUpcoming=true) }
     val days = habit.fullDays(now)
     Column(Modifier.fillMaxSize().verticalScroll(tabScroll()).padding(bottom=DockSpace)) {

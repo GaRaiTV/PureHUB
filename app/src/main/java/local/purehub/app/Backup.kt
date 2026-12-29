@@ -40,7 +40,7 @@ object Backup {
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
         val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal,it.alerts,it.support) }
-        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance,p.regularFeedback))
+        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance.automatic(),p.regularFeedback))
             .encodeToByteArray().also { require(it.size<=MAX_BYTES) }
     }
 
@@ -83,7 +83,7 @@ object Backup {
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
             haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,
             regularFeedback=file.regularFeedback,
-            appearance=if(file.format==FORMAT || file.format=="PureHUB/8") file.appearance else file.appearance.copy(showSavings=false)).choose(file.selected)
+            appearance=file.appearance.automatic().let { if(file.format==FORMAT || file.format=="PureHUB/8") it else it.copy(showSavings=false) }).choose(file.selected)
     }
 
     fun restore(old: Prefs, copy: Prefs) = copy.copy(habits=copy.habits.map { h ->

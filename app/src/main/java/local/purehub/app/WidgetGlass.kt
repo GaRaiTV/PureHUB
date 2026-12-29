@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import androidx.core.graphics.createBitmap
-import android.os.Build
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.*
@@ -17,21 +16,12 @@ object WidgetGlass {
     fun read(context: Context, uri: Uri, wide: Boolean): String {
         require(uri.scheme=="content")
         val resolver = context.contentResolver
-        val input = if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder, info, _ ->
-                val longest = max(info.size.width,info.size.height)
-                val scale = min(1f, 1200f/longest)
-                decoder.setTargetSize((info.size.width*scale).roundToInt().coerceAtLeast(1),
-                    (info.size.height*scale).roundToInt().coerceAtLeast(1))
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        } else {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds=true; inSampleSize=1 }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
-            require(options.outWidth>0 && options.outHeight>0)
-            options.inJustDecodeBounds=false
-            while (max(options.outWidth,options.outHeight)/options.inSampleSize>1400) options.inSampleSize*=2
-            checkNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) })
+        val input = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder, info, _ ->
+            val longest = max(info.size.width,info.size.height)
+            val scale = min(1f, 1200f/longest)
+            decoder.setTargetSize((info.size.width*scale).roundToInt().coerceAtLeast(1),
+                (info.size.height*scale).roundToInt().coerceAtLeast(1))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         return crop(input,wide)
     }

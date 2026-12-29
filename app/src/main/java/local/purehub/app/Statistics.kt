@@ -28,8 +28,7 @@ fun Habit.paidDays(month:YearMonth,now:Instant):Long {
 }
 
 data class Bucket(val month:YearMonth,val log:PeriodCount,val full:Long)
-fun Habit.yearly(year:Int,now:Instant):List<Bucket> {
-    val log=MonthLog(this,at(now.epochSecond).toLocalDate())
+fun Habit.yearly(year:Int,now:Instant,log:MonthLog=MonthLog(this,at(now.epochSecond).toLocalDate())):List<Bucket> {
     return (1..12).map { i ->
         val month=YearMonth.of(year,i)
         Bucket(month,log.count(month.atDay(1),month.lengthOfMonth()),paidDays(month,now))
@@ -42,7 +41,7 @@ fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Un
     val first=YearMonth.from(data.first)
     var selected by rememberSaveable(h.id) { mutableStateOf(current.toString()) }
     val month=YearMonth.parse(selected).coerceIn(first,current)
-    val stats=remember(month.year,h,data,h.fullDays(now)) { h.yearly(month.year,now) }
+    val stats=remember(month.year,h,data,h.fullDays(now)) { h.yearly(month.year,now,data) }
     val detail=stats[month.monthValue-1]
     val rate=h.journal.saving
     val streak=remember(h,h.fullDays(now)) { h.streaks(now) }

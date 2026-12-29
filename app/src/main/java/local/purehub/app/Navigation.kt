@@ -1,6 +1,5 @@
 package local.purehub.app
 
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -20,10 +19,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.*
 
 val DockSpace:Dp
     @Composable get() = 86.dp + WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
@@ -33,36 +30,55 @@ internal val LocalDockOverlay = staticCompositionLocalOf { 0.dp }
 
 @Composable
 internal fun Modifier.frostedEdge(extra: Dp = 0.dp): Modifier {
-    val scene = rememberGraphicsLayer()
-    val mist = rememberGraphicsLayer()
-    val events = remember { Channel<Unit>(Channel.CONFLATED) }
-    val observer = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y != 0f) events.trySend(Unit)
+    val look=LocalAppearance.current
+    val cost=LocalDrawCost.current
+    val insets=WindowInsets.safeDrawing
+    val blur=with(LocalDensity.current) { (if(look.glass) (look.frost*.2f).dp else 12.dp).toPx() }
+    // Cheap path: a translucent fade instead of a repeated drawing of the scene.
+    // No scroll observer, offscreen buffers or blur on constrained devices.
+    if (look.reducedEffects || cost!=DrawCost.Full || blur<=0f) {
+        val glass=LocalGlass.current
+        val baseColor=if(look.glass && !LocalAmoled.current)
+            lerp(glass.ground,glass.lower,.42f) else MaterialTheme.colorScheme.background
+        return drawWithCache {
+            val end=(size.height-insets.getBottom(this)-extra.toPx()-62.dp.toPx()).coerceAtLeast(1f)
+            val top=(end-38.dp.toPx()).coerceAtLeast(0f)
+            val fade=Brush.verticalGradient(listOf(baseColor.copy(0f),baseColor.copy(.48f),
+                baseColor.copy(if(look.glass) .87f else .97f)),top,end)
+            onDrawWithContent {
+                drawContent()
+                drawRect(fade,Offset(0f,top),Size(size.width,(size.height-top).coerceAtLeast(0f)))
+            }
+        }
+    }
+    val scene=rememberGraphicsLayer()
+    val mist=rememberGraphicsLayer()
+    val scope=rememberCoroutineScope()
+    var scrolling by remember { mutableStateOf(false) }
+    val observer=remember(scope) {
+        object:NestedScrollConnection {
+            private var until=0L
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource):Offset {
+                if(consumed.y!=0f) {
+                    until=android.os.SystemClock.uptimeMillis()+130L
+                    if(!scrolling) {
+                        scrolling=true
+                        scope.launch {
+                            do {
+                                delay((until-android.os.SystemClock.uptimeMillis()).coerceAtLeast(1))
+                            } while (android.os.SystemClock.uptimeMillis()<until)
+                            scrolling=false
+                        }
+                    }
+                }
                 return Offset.Zero
             }
         }
     }
-    var scrolling by remember { mutableStateOf(false) }
-    LaunchedEffect(events) {
-        events.receiveAsFlow().collectLatest {
-            scrolling = true
-            delay(130)
-            scrolling = false
-        }
-    }
-    val look=LocalAppearance.current
-    val speed=look.speed
-    val lift by animateFloatAsState(if (scrolling && !look.reducedEffects && (!look.glass || look.frost>0)) 1f else 0f,
-        tween(speed.duration(if(scrolling) 150 else 420)),label="Scroll mist")
-    val blur=with(LocalDensity.current) {
-        (if(look.glass) (look.frost*.2f).dp else 12.dp).toPx()
-    }
-    val effect=remember(blur,look.reducedEffects) {
-        if(Build.VERSION.SDK_INT>=31 && !look.reducedEffects && blur>0f) BlurEffect(blur,blur,TileMode.Clamp) else null
-    }
-    val insets=WindowInsets.safeDrawing
+    val lift by animateFloatAsState(if(scrolling) 1f else 0f,
+        tween(look.speed.duration(if(scrolling) 150 else 420)),label="Scroll mist")
+    // The blur is a low-pass filter. Halving both axes quarters the effect buffer.
+    val effect=remember(blur) { BlurEffect(blur*.5f,blur*.5f,TileMode.Clamp) }
     val system=WindowInsets.navigationBars
     return nestedScroll(observer).drawWithCache {
         val base=(size.height-insets.getBottom(this)).coerceAtLeast(1f)
@@ -98,20 +114,18 @@ internal fun Modifier.frostedEdge(extra: Dp = 0.dp): Modifier {
                 clipRect(bottom=top) { drawLayer(scene) }
                 canvas.saveLayer(rect,layerPaint)
                 clipRect(top=top,bottom=bottom) { drawLayer(scene) }
-                if(effect!=null) {
-                    mist.renderEffect=effect
-                    mist.clip=true
-                    mist.record(size=IntSize(size.width.toInt(),kotlin.math.ceil(rect.height).toInt())) {
-                        translate(top= -top) { drawLayer(scene) }
-                    }
-                    drawRect(edge,blendMode=BlendMode.DstOut)
-                    canvas.saveLayer(rect,layerPaint)
-                    translate(top=top) { drawLayer(mist) }
-                    drawRect(edge,blendMode=BlendMode.DstIn)
-                    canvas.restore()
+                mist.renderEffect=effect
+                mist.clip=true
+                mist.record(size=IntSize(kotlin.math.ceil(size.width*.5f).toInt(),
+                    kotlin.math.ceil(rect.height*.5f).toInt())) {
+                    scale(.5f,.5f,pivot=Offset.Zero) { translate(top= -top) { drawLayer(scene) } }
                 }
-                val strength=if(effect==null) 1f else weakBlur
-                if(strength>0f) drawRect(dim,alpha=strength,blendMode=BlendMode.DstOut)
+                drawRect(edge,blendMode=BlendMode.DstOut)
+                canvas.saveLayer(rect,layerPaint)
+                translate(top=top) { scale(2f,2f,pivot=Offset.Zero) { drawLayer(mist) } }
+                drawRect(edge,blendMode=BlendMode.DstIn)
+                canvas.restore()
+                if(weakBlur>0f) drawRect(dim,alpha=weakBlur,blendMode=BlendMode.DstOut)
                 canvas.restore()
             }
         }
@@ -150,12 +164,13 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
     val look=LocalAppearance.current
     val speed=look.speed
     val insets=WindowInsets.safeDrawing
+    val full=LocalDrawCost.current==DrawCost.Full
     val reselect=remember(selected,nested) { Reselect() }
     val previous=remember { mutableStateOf(selected) }
-    val enter=remember(selected) { Animatable((previous.value.ordinal-selected.ordinal).coerceIn(-1,1).toFloat()) }
+    val enter=remember(selected) { Animatable(if(look.reducedEffects) 0f else (previous.value.ordinal-selected.ordinal).coerceIn(-1,1).toFloat()) }
     LaunchedEffect(selected) {
         previous.value=selected
-        if(look.reducedEffects) enter.snapTo(0f) else enter.animateTo(0f,tween(speed.duration(265),easing=FastOutSlowInEasing))
+        if(look.reducedEffects || enter.value==0f) enter.snapTo(0f) else enter.animateTo(0f,tween(speed.duration(265),easing=FastOutSlowInEasing))
     }
     Box(Modifier.fillMaxSize()) {
         val overlay=if(nested && look.glass) DockSpace else 0.dp
@@ -163,7 +178,7 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
         CompositionLocalProvider(LocalDockOverlay provides overlay,LocalReselect provides reselect) {
             Box(Modifier.fillMaxSize().then(edge)) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
-                    alpha=1f-.45f*kotlin.math.abs(enter.value)
+                    alpha=if(full) 1f-.45f*kotlin.math.abs(enter.value) else 1f
                     translationX= -enter.value*18.dp.toPx()
                 },content=content)
             }
@@ -194,7 +209,7 @@ fun Dock(selected: Tab, change: (Tab) -> Unit, preview: Boolean = false, allowRe
     val tint=if(dark) accent.copy(.21f) else accent.copy(.105f)
     val gleam=if(prefs.glass && !prefs.reducedEffects) prefs.shine/100f else 0f
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom=7.dp)
-        .shadow(if(prefs.reducedEffects) 0.dp else 7.dp,shape,clip=false,
+        .shadow(if(LocalDrawCost.current!=DrawCost.Full || prefs.reducedEffects) 0.dp else 7.dp,shape,clip=false,
             ambientColor=Color.Black.copy(.16f),spotColor=Color.Black.copy(.18f))
         .then(finish).padding(4.dp)
         .drawBehind { flow.draw(this,tint,gleam=gleam) }) {

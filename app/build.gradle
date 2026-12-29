@@ -9,15 +9,26 @@ android {
     bundle { language { enableSplit = false } }
     defaultConfig {
         applicationId 'local.purehub.app'
-        minSdk 26
+        minSdk 31
         targetSdk 36
-        versionCode 14
-        versionName '1.1.0'
+        versionCode 15
+        versionName '1.1.1'
         def day = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Istanbul")).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
         buildConfigField 'String', 'BUILD_DAY', '"' + day + '"'
     }
     buildTypes {
         debug { applicationIdSuffix '.preview' }
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'purehub.pro'
+        }
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            debuggable false
+        }
     }
     buildFeatures {
         compose true
@@ -45,6 +56,9 @@ dependencies {
     testImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 tasks.withType(Test).configureEach {
+    // Keep the paused native Android window/looper state of each Robolectric
+    // scenario suite in its own JVM, including on slow CI machines.
+    forkEvery = 1
     maxHeapSize = '1800m'
     ['robolectric.dependency.dir', 'purehub.screens'].each { name ->
         if (System.getProperty(name)) systemProperty name, System.getProperty(name)

@@ -40,7 +40,7 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, preview:(Appearance?)->U
     val initial=remember { LayoutDraft(prefs) }
     var layout by draft(initial)
     val look=layout.look
-    val active=remember(prefs,layout) { layout.applyTo(prefs).active }
+    val active=remember(prefs,layout.order,layout.styles) { layout.applyTo(prefs).active }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val habit=active.find { it.id==editing }
     val scroll=rememberScrollState()
@@ -130,13 +130,9 @@ private fun DesignControls(look:Appearance,change:((Appearance)->Appearance)->Un
                     SliderLevel(loc("Прозрачность стекла","Glass transparency","Cam saydamlığı"),look.glassTransparency) { value ->
                         change { it.copy(glassTransparency=value) }
                     }
-                    if (!look.reducedEffects) {
-                        SliderLevel(loc("Блики","Highlights","Parlaklık"),look.shine) { value -> change { it.copy(shine=value) } }
-                        if(android.os.Build.VERSION.SDK_INT>=31) {
-                            SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),look.frost) { value ->
-                                change { it.copy(frost=value) }
-                            }
-                        }
+                    SliderLevel(loc("Блики","Highlights","Parlaklık"),look.shine) { value -> change { it.copy(shine=value) } }
+                    SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),look.frost) { value ->
+                        change { it.copy(frost=value) }
                     }
                 }
                 SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),look.transparency) { value ->
@@ -146,14 +142,6 @@ private fun DesignControls(look:Appearance,change:((Appearance)->Appearance)->Un
                     Text(loc("Сбросить настройки оттенка","Reset this tint","Bu rengi sıfırla"))
                 }
             }
-        }
-        if(look.glass) {
-            Rule()
-            Option(Mark.Bolt,loc("Упростить эффекты","Reduce effects","Efektleri azalt"),checked=look.reducedEffects,
-                toggle={ reduce -> change { it.copy(reducedEffects=reduce) } })
-            if(look.reducedEffects) Text(loc("Размытие, свечение и блики отключены.",
-                "Blur, glow and highlights are off.","Bulanıklık, ışıma ve yansımalar kapalı."),
-                Modifier.padding(start=12.dp,end=12.dp,bottom=12.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
         }
     }
     val resetLabel=loc("Сбросить оформление","Reset appearance","Görünümü sıfırla")

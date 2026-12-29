@@ -10,7 +10,6 @@ import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
-import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.provider.Settings
@@ -128,39 +127,21 @@ class AppGuard(private val host:MainActivity) {
         val token=CancellationSignal()
         signal=token
         try {
-            if(Build.VERSION.SDK_INT>=28) {
-                val builder=BiometricPrompt.Builder(host).setTitle("PureHUB").setSubtitle(loc("Подтверди вход","Confirm your identity","Kimliğini doğrula"))
-                when {
-                    Build.VERSION.SDK_INT>=30 -> builder.setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-                    Build.VERSION.SDK_INT>=29 -> builder.setDeviceCredentialAllowed(true)
-                    else -> builder.setNegativeButton(loc("Код устройства","Device passcode","Cihaz şifresi"),host.mainExecutor) { _,_ -> if(signal==token) credential(change) }
+            val builder=BiometricPrompt.Builder(host).setTitle("PureHUB")
+                .setSubtitle(loc("Подтверди вход","Confirm your identity","Kimliğini doğrula"))
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            builder.build().authenticate(token,host.mainExecutor,object:BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult) {
+                    if(signal==token) { signal=null;verified(change,epoch) }
                 }
-                builder.build().authenticate(token,host.mainExecutor,object:BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult) {
-                        if(signal==token) { signal=null;verified(change,epoch) }
-                    }
-                    override fun onAuthenticationError(errorCode:Int,errString:CharSequence) {
-                        if(signal!=token) return
-                        if(errorCode==BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
-                            errorCode==BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT) credential(change)
-                        else message=errString.toString()
-                    }
-                })
-            } else {
-                val reader=host.getSystemService(FingerprintManager::class.java)
-                if(reader==null || !reader.isHardwareDetected || !reader.hasEnrolledFingerprints()) { credential(change);return }
-                message=loc("Приложи палец к сканеру.","Touch the fingerprint sensor.","Parmağını sensöre dokundur.")
-                reader.authenticate(null,token,0,object:FingerprintManager.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result:FingerprintManager.AuthenticationResult) {
-                        if(signal==token) {signal=null;verified(change,epoch)}
-                    }
-                    override fun onAuthenticationError(code:Int,text:CharSequence) {
-                        if(signal==token) message=text.toString()
-                    }
-                    override fun onAuthenticationFailed() { if(signal==token) message=loc("Попробуй ещё раз.","Try again.","Tekrar dene.") }
-                },null)
-            }
+                override fun onAuthenticationError(errorCode:Int,errString:CharSequence) {
+                    if(signal!=token) return
+                    if(errorCode==BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
+                        errorCode==BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT) credential(change)
+                    else message=errString.toString()
+                }
+            })
         } catch(_:RuntimeException) { credential(change) }
     }
 }

@@ -24,9 +24,10 @@ object PrefsSerializer : Serializer<Prefs> {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     override suspend fun readFrom(input: InputStream): Prefs {
         try {
-            return json.decodeFromString<Prefs>(input.readBytes().decodeToString()).also {
+            val prefs=json.decodeFromString<Prefs>(input.readBytes().decodeToString()).also {
                 if (it.version !in 0..2) throw IOException(loc("Несовместимая версия данных","Unsupported data version","Desteklenmeyen veri sürümü"))
             }
+            return if (prefs.appearance.reducedEffects) prefs.copy(appearance=prefs.appearance.automatic()) else prefs
         } catch (e: SerializationException) {
             throw CorruptionException(loc("Не удалось прочитать настройки","Could not read settings","Ayarlar okunamadı"), e)
         }
@@ -62,7 +63,12 @@ typealias Save = (Edit) -> Unit
 
 class HubApp : Application() {
     internal val session=UnlockSession()
+    internal val wallRevision=androidx.compose.runtime.mutableIntStateOf(0)
     override fun onCreate() { super.onCreate();language=readLanguage();session.observe(this) }
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        WidgetImages.clear()
+    }
     val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     var clock: Clock = Clock.systemUTC()
@@ -71,7 +77,9 @@ class HubApp : Application() {
     // Accessed only within the same mutex as the DataStore transaction.
     internal val rendered=mutableMapOf<Int,WidgetSnapshot>()
     suspend fun sync(edit: Edit = { it }): Boolean = refresh(null,edit)
-    internal suspend fun refresh(requested:Set<Int>?,edit:Edit): Boolean = mutex.withLock {
+    private var scheduledAt:java.time.Instant?=null
+    private var scheduleKnown=false
+    internal suspend fun refresh(requested:Set<Int>?,edit:Edit,forceAlarm:Boolean=false): Boolean = mutex.withLock {
         try {
             val now = clock.instant()
             val zone = ZoneId.systemDefault()
@@ -81,8 +89,14 @@ class HubApp : Application() {
                 result = plan(old, edit(old), now, zone, allowed)
                 result.prefs
             }
-            schedule(result.wake)
-            drawWidgets(result.prefs,now,requested ?: emptySet())
+            if(forceAlarm || !scheduleKnown || scheduledAt!=result.wake) {
+                schedule(result.wake)
+                scheduledAt=result.wake
+                scheduleKnown=true
+            }
+            if(requested!=null || rendered.isNotEmpty() || result.prefs.widgets.isNotEmpty() || result.prefs.looks.isNotEmpty()) {
+                drawWidgets(result.prefs,now,requested.orEmpty())
+            }
             if (allowed && result.deliveries.isNotEmpty()) {
                 val published = result.deliveries.filter { event ->
                     post(event,result.prefs.habits.find { it.id==event.id })
@@ -110,6 +124,7 @@ class HubModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<Prefs?> = app.store.data.catch {
         if (it !is IOException) throw it
         hub.error.value = true
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(CoroutineScope(viewModelScope.coroutineContext + Dispatchers.IO),
+        SharingStarted.Eagerly, null)
     val save: Save = { edit -> hub.commit(edit) }
 }

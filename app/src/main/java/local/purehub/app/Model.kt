@@ -148,8 +148,10 @@ data class Prefs(
     }
     fun rows(widget: Int): List<Habit> {
         val limit = looks[widget]?.format?.slots ?: 3
-        val ids = widgets[widget] ?: active.take(limit).map { it.id }
-        return ids.distinct().mapNotNull { id -> active.find { it.id == id } }.take(limit)
+        if(limit==0) return emptyList()
+        val enabled=active
+        val ids=widgets[widget] ?: return enabled.take(limit)
+        return ids.distinct().mapNotNull { id -> enabled.find { it.id == id } }.take(limit)
     }
 }
 
@@ -218,8 +220,10 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
     val due = if (daily) nextReminder(now, zone, state.minute, state.sentDates) else null
     if (due != null) wake += due
     state = state.copy(scheduled = due?.epochSecond, scheduledZone = due?.let { zone.id })
+    val priorHabits=before.active
+    val widgetRows=state.widgets.keys.associateWith { state.rows(it) }
     for (habit in state.active) {
-        val old = before.active.find { it.id == habit.id }
+        val old = priorHabits.find { it.id == habit.id }
         val progress = habit.progress(now)
         val key = habit.epoch.toString()
         val count = progress.earned.size
@@ -263,9 +267,9 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         if(nextAlarm!=null) wake+=nextAlarm
         val nextState=ReminderState(nextAlarm?.epochSecond,nextAlarm?.let { zone.id },last)
         if(alarm!=nextState) state=state.editHabit(habit.id) { it.copy(reminderState=nextState) }
-        if (state.widgets.keys.any { id -> state.rows(id).any { it.id == habit.id } }) {
+        if (widgetRows.values.any { rows -> rows.any { it.id == habit.id } }) {
             wake += habit.nextDay(now)
-            if(state.looks.any { (id,look) -> look.format==WidgetFormat.Quote && state.rows(id).any { it.id==habit.id } }) {
+            if(state.looks.any { (id,look) -> look.format==WidgetFormat.Quote && widgetRows[id].orEmpty().any { it.id==habit.id } }) {
                 val here=habit.at(now.epochSecond)
                 wake+=here.toLocalDate().plusDays(1).atStartOfDay(here.zone).toInstant()
             }

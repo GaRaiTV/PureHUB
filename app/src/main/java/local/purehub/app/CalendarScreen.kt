@@ -37,7 +37,7 @@ private val DayKind.title get()=when(this) {
 fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Clock, save:Save,
                    share:()->Unit, editDay:(LocalDate)->Unit, reset:()->Unit,
                    openStats:Boolean=false,consumed:()->Unit={}) {
-    val now=liveTime(clock,true)
+    val now=summaryTime(clock,choices)
     val today=h.at(now.epochSecond).toLocalDate()
     val data=remember(h,today) { MonthLog(h,today) }
     var selectedMonth by rememberSaveable(h.id) { mutableStateOf(YearMonth.from(today).toString()) }
@@ -197,6 +197,7 @@ private fun Key(label:String,color:Color) {
 private fun CalendarGrid(month:YearMonth,data:MonthLog,journal:Journal,open:(LocalDate)->Unit) {
     val offset=month.atDay(1).dayOfWeek.value-1
     val length=month.lengthOfMonth()
+    val cells=remember(month,data) { (1..length).map { day -> month.atDay(day).let { it to data.kind(it) } } }
     Column(Modifier.fillMaxWidth().padding(horizontal=7.dp)) {
         Row {
             listOf(loc("Пн","Mo","Pt"),loc("Вт","Tu","Sa"),loc("Ср","We","Ça"),loc("Чт","Th","Pe"),loc("Пт","Fr","Cu"),loc("Сб","Sa","Ct"),loc("Вс","Su","Pa")).forEach {
@@ -208,8 +209,7 @@ private fun CalendarGrid(month:YearMonth,data:MonthLog,journal:Journal,open:(Loc
                 repeat(7) { d ->
                     val n=week*7+d-offset+1
                     if(n !in 1..length) Spacer(Modifier.weight(1f)) else {
-                        val day=month.atDay(n)
-                        val kind=data.kind(day)
+                        val (day,kind)=cells[n-1]
                         val hasNote=day.toString() in journal.notes
                         val mood=journal.moods[day.toString()]
                         val valid=day>=data.first && day<=data.today
@@ -225,7 +225,7 @@ private fun CalendarGrid(month:YearMonth,data:MonthLog,journal:Journal,open:(Loc
                             else androidx.compose.animation.animateColorAsState(bg,
                                 androidx.compose.animation.core.tween(430),label="Day fill").value
                         }
-                        Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable(valid,role=Role.Button) { open(day) }
+                        Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).clickable(valid,role=Role.Button) { open(day) }
                             .semantics { contentDescription=day.readable()+", "+kind.title+(if(hasNote) loc(", заметка",", note",", not") else "")+(mood?.let { ", "+it.label } ?: "") },
                             contentAlignment=Alignment.Center) {
                             BoxWithConstraints(Modifier.padding(2.dp).size(39.dp).clip(CircleShape).background(fill)
@@ -340,7 +340,7 @@ fun ResetButton(open:()->Unit) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
             Glyph(Mark.Refresh,19.dp,warm)
             Spacer(Modifier.width(8.dp))
-            Text(loc("Отметить срыв","Log a reset","Sıfırlamayı kaydet"),fontSize=16.sp,
+            Text(restartTitle,fontSize=16.sp,
                 color=warm,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
         }
     }
@@ -407,6 +407,7 @@ internal fun MonthLog.yearCells(year:Int)=(1..12).map { m ->
 private fun YearOverview(selected:YearMonth,data:MonthLog,choose:(YearMonth,Boolean)->Unit) {
     val year=selected.year
     val months=remember(data,year) { data.yearCells(year) }
+    val monthNames=remember(language) { DateTimeFormatter.ofPattern("LLL",appLocale) }
     val green=successColor
     val red=resetColor
     val blue=accent
@@ -431,7 +432,7 @@ private fun YearOverview(selected:YearMonth,data:MonthLog,choose:(YearMonth,Bool
             Row(Modifier.fillMaxWidth().padding(horizontal=6.dp)) {
                 row.forEach { days ->
                     val first=days.first().first
-                    val name=first.format(DateTimeFormatter.ofPattern("LLL",appLocale)).replaceFirstChar { it.uppercase(appLocale) }
+                    val name=first.format(monthNames).replaceFirstChar { it.uppercase(appLocale) }
                     val summary=remember(days,language) { days.joinToString(", ") { (day,kind) -> "${day.dayOfMonth} · ${kind.title}" } }
                     Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                         .clickable(role=Role.Button) {choose(YearMonth.from(first),false)}

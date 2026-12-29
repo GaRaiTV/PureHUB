@@ -64,6 +64,7 @@ data class Appearance(
     val frost: Int = 64,
     val shine: Int = 62,
     val tint: RingTone = RingTone.Sky,
+    // Kept for strict decoding of old files. Only a transient copy in the UI can enable this.
     val reducedEffects: Boolean = false,
     val neutral: Neutral? = null,
     val glassTransparency: Int = transparency,
@@ -72,6 +73,7 @@ data class Appearance(
     val classicPanel: Int = 31,
     val profiles: Map<String,GlassProfile> = emptyMap()
 ) {
+    internal fun automatic() = if (reducedEffects) copy(reducedEffects=false) else this
     fun valid() = currentGlass.valid() && classicPanel in 0..100 &&
         profiles.all { (key,profile) -> key in profileKeys && profile.valid() }
 }

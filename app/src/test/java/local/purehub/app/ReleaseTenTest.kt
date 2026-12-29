@@ -26,7 +26,8 @@ class ReleaseTenTest {
         val h=previous.restart(now.minusSeconds(4*DAY),now,"  тест  ","  Строка 1\nСтрока 2  ")
         val p=prefs.update(h).copy(appearance=look)
         val restored=Backup.decode(Backup.encode(p).inputStream(),now)
-        assertEquals(look,restored.appearance)
+        // 1.1.1 retires only the manual effect override, never the chosen style.
+        assertEquals(look.copy(reducedEffects=false),restored.appearance)
         assertEquals("Строка 1\nСтрока 2",restored.active.single().journal.runs.last().comment)
         assertEquals(previous,restored.active.single().undoLastRestart())
         assertEquals(previous,previous.restart(now,now,"","X".repeat(NOTE_LIMIT+1)))

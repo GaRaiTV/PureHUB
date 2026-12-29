@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
@@ -22,8 +23,32 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.Locale
 
+internal val restartTitle get()=loc("Отметить срыв","Log a reset","Sıfırlamayı kaydet")
+private val helpTitle get()=loc("Мне трудно","I need support","Zorlanıyorum")
+
+internal fun splitFraction(room:Int,left:Int,right:Int):Float? {
+    if(room<=0 || left+right>room) return null
+    return (left+(room-left-right)*.5f)/room
+}
+
+// Reserve actual glyph widths, both paddings, icon, gap, and a rounding margin.
+// The same result determines the home ring's height reservation and button layout.
 @Composable
-fun SupportActions(open:()->Unit,restart:()->Unit) {
+internal fun supportSplit(width:Dp):Float? {
+    val density=LocalDensity.current
+    val measure=rememberTextMeasurer()
+    val style=LocalTextStyle.current.copy(fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+    return remember(width,measure,style,density,language) {
+        fun pixels(text:String)=measure.measure(text,style,softWrap=false,maxLines=1).size.width
+        with(density) {
+            splitFraction(width.roundToPx()-8.dp.roundToPx(),
+                pixels(helpTitle)+44.dp.roundToPx(),pixels(restartTitle)+47.dp.roundToPx())
+        }
+    }
+}
+
+@Composable
+fun SupportActions(split:Float?,open:()->Unit,restart:()->Unit) {
     val tap=pulse()
     val help:@Composable ()->Unit={
         Row(Modifier.fillMaxWidth().clip(CircleShape).background(accent.copy(.10f))
@@ -31,18 +56,16 @@ fun SupportActions(open:()->Unit,restart:()->Unit) {
             horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
             Glyph(Mark.Heart,19.dp,accent)
             Spacer(Modifier.width(7.dp))
-            Text(loc("Мне трудно","I need support","Zorlanıyorum"),color=accent,fontSize=16.sp,
+            Text(helpTitle,color=accent,fontSize=16.sp,
                 textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if(maxWidth<340.dp || LocalDensity.current.fontScale>1.08f || language==Language.TR) {
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { help(); ResetButton(restart) }
-        } else {
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(.92f)) { help() }
-                Box(Modifier.weight(1.08f)) { ResetButton(restart) }
-            }
+    if(split==null) {
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { help(); ResetButton(restart) }
+    } else {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(split)) { help() }
+            Box(Modifier.weight(1f-split)) { ResetButton(restart) }
         }
     }
 }
@@ -81,7 +104,8 @@ fun PracticePage(session:Practice,h:Habit?,set:(Practice)->Unit,back:()->Unit,cl
             while(true) {
                 elapsed.longValue=session.elapsed(SystemClock.elapsedRealtime())
                 if(elapsed.longValue>=session.duration) break
-                delay(if(reduced || !session.breathing) 200L else 32L)
+                if(reduced || !session.breathing) delay(1000L-elapsed.longValue%1000)
+                else delay(32L)
             }
         }
     }

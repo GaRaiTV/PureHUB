@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.graphics.text.LineBreaker
-import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -57,16 +56,22 @@ internal fun ringLabels(habit: Habit, reading: Reading, look: WidgetLook, fontSc
             textLocale=appLocale
             textSize=ideal*fontScale.coerceIn(.7f,1.5f)
         }
+        val initial=paint.textSize
+        var low=0
+        var high=kotlin.math.ceil(initial-5f).toInt().coerceAtLeast(0)
+        var step=0
         while(true) {
+            paint.textSize=initial-step
             val layout=StaticLayout.Builder.obtain(text,0,text.length,paint,width)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false)
                 .apply {
-                    if (Build.VERSION.SDK_INT>=29) setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
+                    setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                 }.build()
-            if ((layout.lineCount<=lines && layout.height<=height &&
-                    (0 until layout.lineCount).all { layout.getLineWidth(it)<=width+1f }) || paint.textSize<=5f)
-                return layout
-            paint.textSize-=1f
+            val fits=layout.lineCount<=lines && layout.height<=height &&
+                (0 until layout.lineCount).all { layout.getLineWidth(it)<=width+1f }
+            if (fits) high=step else low=step+1
+            if (low>=high && step==high) return layout
+            step=(low+high)/2
         }
     }
     return listOf(
@@ -75,6 +80,11 @@ internal fun ringLabels(habit: Habit, reading: Reading, look: WidgetLook, fontSc
         label(habit.scale.unit(reading.count),173,38,30f)
     )
 }
+
+// 0.1 degrees is less than a quarter of a pixel at the ring's radius.
+// Cache and renderer share the same value, including rollovers inside a minute.
+internal val Reading.arcTenths get()=if(remainder<=0) 0 else
+    ((remainder*3600L+span/2)/span).toInt().coerceIn(1,3600)
 
 private fun Context.ringImage(habit: Habit, reading: Reading, look: WidgetLook): Bitmap {
     val bitmap=createBitmap(320,320)
@@ -88,7 +98,7 @@ private fun Context.ringImage(habit: Habit, reading: Reading, look: WidgetLook):
     }
     canvas.drawCircle(160f,160f,139f,paint)
     paint.color=(if(light) habit.style.tone.light else habit.style.tone.dark).toInt()
-    if (reading.fraction>0f) canvas.drawArc(21f,21f,299f,299f,-90f,reading.fraction*360f,false,paint)
+    if (reading.arcTenths>0) canvas.drawArc(21f,21f,299f,299f,-90f,reading.arcTenths/10f,false,paint)
     val centers=intArrayOf(91,163,234)
     ringLabels(habit,reading,look,resources.configuration.fontScale).forEachIndexed { i,label ->
         if (i==0) {
@@ -103,8 +113,8 @@ private fun Context.ringImage(habit: Habit, reading: Reading, look: WidgetLook):
     return bitmap
 }
 
-private fun RemoteViews.timerContent(timer: Countdown?, now: Instant, look: WidgetLook) {
-    val title=timer?.title ?: loc("Таймер","Timer","Zamanlayıcı")
+internal data class TimerLabel(val percent:String,val description:String)
+internal fun timerLabel(timer: Countdown?,now:Instant):TimerLabel {
     val percent=timer?.let { "${(it.fraction(now)*100).toInt()}%" } ?: "—"
     val description=when {
         timer==null -> loc("Нажми, чтобы создать таймер","Tap to create a timer","Zamanlayıcı oluşturmak için dokun")
@@ -119,6 +129,12 @@ private fun RemoteViews.timerContent(timer: Countdown?, now: Instant, look: Widg
             "${timer.status(now)} · $time"
         }
     }
+    return TimerLabel(percent,description)
+}
+
+private fun RemoteViews.timerContent(timer: Countdown?, now: Instant, look: WidgetLook) {
+    val title=timer?.title ?: loc("Таймер","Timer","Zamanlayıcı")
+    val (percent,description)=timerLabel(timer,now)
     val date=timer?.let {
         loc("Финиш ","Finish ","Bitiş ")+Instant.ofEpochSecond(it.end).atZone(ZoneId.of(it.zone))
             .format(DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm",appLocale))
@@ -194,7 +210,7 @@ fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instan
     return RemoteViews(packageName,format.layout(single)).apply {
         fun show(view:Int,visible:Boolean)=setViewVisibility(view,if(visible) View.VISIBLE else View.GONE)
         setViewPadding(R.id.glass_body,0,0,0,px(footer))
-        setImageViewBitmap(R.id.frost,preview ?: WidgetGlass.render(look,format.wide,size.width,height))
+        setImageViewBitmap(R.id.frost,preview ?: WidgetImages.background(look,format.wide,size.width,height))
         show(R.id.widget_label,caption)
         if(caption) {
             setTextViewText(R.id.widget_label,look.caption.ifBlank { format.defaultCaption(rows.firstOrNull()) })
@@ -234,7 +250,7 @@ fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instan
                 // Keep the anchor used by RelativeLayout even when the icon is hidden.
                 if(!icon && format in listOf(WidgetFormat.Wide,WidgetFormat.Large))
                     setViewVisibility(icons[i],View.INVISIBLE)
-                if(icon) setImageViewBitmap(icons[i],h.artwork(look.text==WidgetInk.Graphite))
+                if(icon) setImageViewBitmap(icons[i],WidgetImages.icon(h,look.text==WidgetInk.Graphite))
             }
             if(format==WidgetFormat.Quote) {
                 val phrase=h.notes()[h.quoteIndex(now)]
@@ -266,16 +282,17 @@ fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instan
                 show(R.id.detail,separateUnit || look.showDetail && height>=54 && size.width>=52)
                 write(R.id.detail,unit,look)
             }
+            val dateText=if(date) h.dateLabel else null
             if(format==WidgetFormat.Wide) {
                 show(dates[i],date)
-                if(date) write(dates[i],h.dateLabel,look)
+                if(dateText!=null) write(dates[i],dateText,look)
             }
             if(format==WidgetFormat.Strip) {
                 val goal=h.journal.target?.toLong()?.takeIf { it>n } ?: h.progress(now).total
                 show(R.id.ribbon,look.showDetail && height>=54)
                 setProgressBar(R.id.ribbon,100,progressPercent(n,goal),false)
             }
-            setContentDescription(rowIds[i],listOfNotNull(h.label,"$n $unit",h.dateLabel.takeIf { date }).joinToString(", "))
+            setContentDescription(rowIds[i],listOfNotNull(h.label,"$n $unit",dateText).joinToString(", "))
             if(preview==null) setOnClickPendingIntent(rowIds[i],openPage(h.id))
         }
     }

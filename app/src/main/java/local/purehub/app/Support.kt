@@ -109,7 +109,7 @@ fun SupportDetails(h:Habit,motivation:Boolean,clock:Clock,back:()->Unit,statisti
             }
             Primary(loc("Следующая","Next","Sonraki")) { index=(index+1)%phrases.size }
         } else {
-            val now=liveTime(clock,true)
+            val now=summaryTime(clock,listOf(h),awards=true)
             val progress=h.progress(now)
             val target=h.journal.target?.toLong()?.takeIf { it>h.fullDays(now) && it<=progress.total }
             StreakCard(h.streaks(now))

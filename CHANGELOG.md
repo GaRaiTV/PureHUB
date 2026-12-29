@@ -2,6 +2,12 @@
 
 [PureHUB](README.md)
 
+## 1.1.1 · Сборка / Build 15
+
+**RU** · На Android 12 и новее приложение автоматически регулирует эффекты при пропуске кадров, нехватке памяти и энергосбережении. Счётчик обновляет секунды на видимом экране. Виджеты используют ограниченный кэш, а галерея готовит образцы по мере прокрутки. На узких экранах крупные кнопки переносятся на две строки.
+
+**EN** · On Android 12 and later, PureHUB adjusts effects automatically when frames run late, memory runs low or battery saver is on. Only the visible counter needs second-by-second updates. Widgets use a bounded cache, gallery previews load as you scroll, and large buttons stack on narrow screens.
+
 ## 1.1.0 · Сборка / Build 14
 
 **RU** · Награды и таймер переехали в «Поддержку». Добавлены дыхательные упражнения, таймер отвлечения, личные причины и письмо себе. Появились годовой календарь и девять вариантов виджетов с предпросмотром. Копии PureHUB/9 включают причины и письмо.

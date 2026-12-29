@@ -62,23 +62,25 @@ fun ScalePicker(period:Scale, choose:(Scale)->Unit) {
         .drawBehind { flow.draw(this,tint,gleam=gleam) }) {
         val width=maxWidth/Scale.entries.size
         // Recolour just the covered part of each glyph, even between two options.
-        Row(Modifier.fillMaxWidth().selectableGroup().drawWithContent {
+        val mask=LocalDrawCost.current==DrawCost.Full && !look.reducedEffects
+        val textMask=if(!mask) Modifier else Modifier.drawWithContent {
             val canvas=drawContext.canvas
             canvas.saveLayer(Rect(Offset.Zero,size),Paint())
             drawContent()
             flow.draw(this,activeText,mask=true)
             canvas.restore()
-        }) {
+        }
+        Row(Modifier.fillMaxWidth().selectableGroup().then(textMask)) {
             Scale.entries.forEach { scale ->
                 val chosen=scale==period
-                Box(Modifier.weight(1f).height(39.dp).clip(CircleShape)
+                Box(Modifier.weight(1f).height(48.dp).clip(CircleShape)
                     .selectable(chosen,role=Role.RadioButton) {
                         if(!chosen) {
                             tap()
                             choose(scale)
                         }
                     },contentAlignment=Alignment.Center) {
-                    Fitted(scale.title,width-4.dp,25.dp,15.sp,FontWeight.Medium,ink)
+                    Fitted(scale.title,width-4.dp,25.dp,15.sp,FontWeight.Medium,if(!mask && chosen) activeText else ink)
                 }
             }
         }
