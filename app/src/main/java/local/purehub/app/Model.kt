@@ -73,7 +73,7 @@ data class WidgetLook(val frost: Int = 60, val photo: String? = null, val blur: 
 
 @Serializable
 data class Prefs(
-    val version: Int = 1,
+    val version: Int = 2,
     val ready: Boolean = false,
     val habits: List<Habit> = Kind.entries.map { Habit(it.id) },
     val selected: String = Kind.Alcohol.id,
@@ -90,7 +90,8 @@ data class Prefs(
     val countdown: Countdown? = null,
     val history: List<Notice> = emptyList(),
     val unread: Boolean = false,
-    val appearance: Appearance = Appearance()
+    val appearance: Appearance = Appearance(),
+    val regularFeedback: Boolean = false
 ) {
     val active get() = habits.filter { it.active }
     val summary get() = active.filter { it.inSummary }

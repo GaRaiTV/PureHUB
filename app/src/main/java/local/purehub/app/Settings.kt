@@ -76,7 +76,7 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
 fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom: Dp = 0.dp, customize: (() -> Unit)? = null, open: ((Extra)->Unit)?=null, notify: () -> Unit) {
     var privacy by rememberSaveable { mutableStateOf(false) }
     var themes by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(tabScroll())) {
         Heading(loc("Настройки","Settings","Ayarlar"))
         Panel {
             Option(Mark.Target,loc("Счётчики · ${p.active.size} из $MAX_COUNTERS","Counters · ${p.active.size} of $MAX_COUNTERS","Sayaçlar · ${p.active.size} / $MAX_COUNTERS"),action={ open?.invoke(Extra.Counters) })
@@ -96,7 +96,7 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
                     value=if(p.appearance.glass) loc("Жидкое стекло","Liquid glass","Sıvı cam") else null,action=customize)
                 Rule()
             }
-            Option(Mark.Phone, loc("Виброотклик","Haptic feedback","Titreşim"), checked = p.haptic, feedback=false, toggle = { on -> save { it.copy(haptic = on) } })
+            FeedbackOption(p,save)
             Rule()
             LanguageOption()
         }
@@ -145,6 +145,30 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
         }, confirmButton = { TextButton(onClick = { themes = false }) { Text(loc("Закрыть","Close","Kapat")) } })
 }
 
+
+@Composable
+private fun FeedbackOption(p:Prefs,save:Save) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    val title=loc("Виброотклик","Haptic feedback","Titreşim")
+    val view=androidx.compose.ui.platform.LocalView.current
+    Option(Mark.Phone,title,p.feedback.label,feedback=false,action={visible=true})
+    if(visible) AlertDialog(onDismissRequest={visible=false},title={ Text(title) },
+        text={
+            Column(Modifier.selectableGroup()) {
+                Feedback.entries.forEach { level ->
+                    Row(Modifier.fillMaxWidth().selectable(p.feedback==level,role=Role.RadioButton) {
+                        if(level!=Feedback.Off) view.performHapticFeedback(touchEffect(level==Feedback.Normal))
+                        if(level!=p.feedback) save { it.withFeedback(level) }
+                        visible=false
+                    }.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        RadioButton(p.feedback==level,onClick=null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(level.label)
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={visible=false}) {Text(loc("Закрыть","Close","Kapat"))}})
+}
 
 @Composable
 fun CounterManager(p:Prefs,save:Save,editor:(String,Boolean)->Unit,back:()->Unit) {

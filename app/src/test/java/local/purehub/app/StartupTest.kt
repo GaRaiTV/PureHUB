@@ -492,7 +492,7 @@ class StartupTest {
             snap("style-editor")
             ui.onNodeWithText("Быстро").performScrollTo().performClick()
             ui.onNodeWithText("Фразы дня").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("Прозрачность панели").performScrollTo().performTouchInput {
+            ui.onNodeWithContentDescription("Прозрачность панели").aboveActions().performTouchInput {
                 click(center.copy(x=width*.75f))
             }
             snap("personalize")
@@ -739,7 +739,7 @@ class StartupTest {
         val h=Habit("smoke",true,restart.epochSecond-300*DAY,
             journal=Journal(target=100,seen=true,notified=true).withNote(LocalDate.of(2026,9,10),"Долгая прогулка"))
             .restart(restart,t,"Пропустил вечернюю прогулку")
-        runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id).update(h) } }
+        runBlocking { app.store.updateData { Prefs(ready=true,appearance=Appearance(showSavings=true),selected=h.id).update(h) } }
         fun habit()=runBlocking { app.store.data.first().active.single() }
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
             fun snap(name:String) {
@@ -816,7 +816,7 @@ class StartupTest {
         app.clock=Clock.fixed(t,ZoneOffset.UTC)
         val h=Habit("sugar",true,t.epochSecond-58*DAY,style=CounterStyle(RingTone.Mint),
             journal=Journal(Saving(25000,MoneyUnit.TRY),100))
-        runBlocking { app.store.updateData { Prefs(ready=true,selected=h.id,theme=ThemeMode.Amoled).update(h) } }
+        runBlocking { app.store.updateData { Prefs(ready=true,appearance=Appearance(showSavings=true),selected=h.id,theme=ThemeMode.Amoled).update(h) } }
         org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
         try {
             ActivityScenario.launch(MainActivity::class.java).use { screen ->
@@ -1100,6 +1100,7 @@ class StartupTest {
             ui.onNodeWithText("Персонализация").performScrollTo().performClick()
             ui.onNodeWithText("Жидкое стекло").performScrollTo().performClick()
             ui.onNodeWithContentDescription("Фиолетовый").aboveActions().performClick()
+            ui.onNodeWithText("Тонкая настройка").aboveActions().performClick()
             ui.onNodeWithContentDescription("Размытие под панелью").aboveActions().performTouchInput { click(center.copy(x=width*.25f)) }
             ui.onNodeWithContentDescription("Блики").aboveActions().performTouchInput { click(center.copy(x=width*.77f)) }
             ui.onNodeWithText("Упростить эффекты").aboveActions()
@@ -1174,8 +1175,8 @@ class StartupTest {
             ui.waitForIdle()
             Assert.assertEquals(nav,bounds("Настройки"))
             Assert.assertEquals(actions,bounds("Отмена"))
-            val slider=ui.onNodeWithContentDescription("Прозрачность панели").assertIsDisplayed()
-            Assert.assertTrue(slider.fetchSemanticsNode().boundsInRoot.bottom<actions.top)
+            val speed=ui.onNodeWithText("Быстро").assertIsDisplayed()
+            Assert.assertTrue(speed.fetchSemanticsNode().boundsInRoot.bottom<actions.top)
             snapshot(screen,"twelve-dock")
         }
     }
@@ -1277,7 +1278,7 @@ class StartupTest {
         val app=ApplicationProvider.getApplicationContext<HubApp>()
         val now=Instant.parse("2026-12-27T12:00:00Z")
         app.clock=Clock.fixed(now,ZoneOffset.UTC)
-        runBlocking { app.store.updateData { glassDemo(now).copy(selected="smoke") } }
+        runBlocking { app.store.updateData { glassDemo(now).copy(selected="smoke",appearance=Appearance(glass=true,showSavings=true)) } }
         fun data()=runBlocking { app.store.data.first() }
         fun tap(text:String) { ui.onNodeWithText(text).performClick() }
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
@@ -1456,6 +1457,145 @@ class StartupTest {
                 initialTap()
                 Assert.assertEquals(listOf(touchEffect(),touchEffect()),calls)
             }
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun thirteenHomeCalendarAndEconomy() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T10:18:02Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        val state=glassDemo(now).copy(selected="smoke",appearance=Appearance().switchStyle(true))
+            .editHabit("alcohol") { it.copy(journal=Journal(saving=Saving(550,MoneyUnit.USD))) }
+        runBlocking {app.store.updateData {state}}
+        fun tap(label:String) { ui.onNodeWithText(label).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            ui.onNodeWithText("Сэкономлено за",substring=true).assertDoesNotExist()
+            snapshot(screen,"thirteen-home")
+            ui.onNodeWithContentDescription("Без сигарет,",substring=true).performTouchInput { longClick() }
+            awaitText("Счётчик")
+            tap("Отмена")
+            awaitText("Дни")
+            tap("Календарь")
+            ui.onNodeWithText("Сегодня").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Предыдущий месяц").performClick()
+            ui.onNodeWithText("Сегодня").assertIsDisplayed()
+            snapshot(screen,"thirteen-month")
+            tap("Сегодня")
+            ui.onNodeWithText("Сегодня").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Следующий месяц").assertIsNotEnabled()
+            tap("Статистика")
+            ui.onNodeWithText("Поделиться достижением").performScrollTo()
+            ui.onNode(hasScrollAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f,10000f) }
+            ui.onNodeWithText("По всем активным счётчикам").assertIsDisplayed()
+            ui.onNodeWithText(Saving(20000,MoneyUnit.RUB).amount(365)).assertIsDisplayed()
+            snapshot(screen,"thirteen-savings")
+            tap("Экономия за всё время")
+            ui.onNodeWithText("Прежние траты в день").assertExists()
+            tap("Отмена")
+            ui.onNode(hasText("Календарь").and(hasAnySibling(hasText("Награды")))).performClick()
+            ui.onNodeWithText("Успешные дни за всё время").assertIsDisplayed()
+            tap("Без сигарет")
+            tap("Без сладкого")
+            awaitText("Без сладкого")
+            if(ui.onAllNodesWithText("Учёт экономии").fetchSemanticsNodes().isEmpty()) tap("Статистика")
+            awaitText("Учёт экономии")
+            ui.onNode(hasScrollAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f,10000f) }
+            ui.onNodeWithText("Учёт экономии").assertIsDisplayed().performClick()
+            awaitText("Прежние траты в день")
+            ui.onNode(hasSetTextAction()).performTextInput("15")
+            tap("Сохранить")
+            ui.waitUntil(8000) {runBlocking {app.store.data.first()}.active.last().journal.saving?.minor==1500L}
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun thirteenStyleFeedbackAndRestore() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T10:18:02Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking {app.store.updateData {glassDemo(now).copy(selected="smoke")}}
+        fun data()=runBlocking {app.store.data.first()}
+        fun tap(label:String) { ui.onNodeWithText(label).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            tap("Настройки")
+            tap("Виброотклик")
+            tap("Обычный")
+            ui.waitUntil(8000) {data().feedback==Feedback.Normal}
+            tap("Персонализация")
+            ui.onNodeWithContentDescription("Чистый белый").aboveActions().performClick()
+            ui.onNodeWithContentDescription("Прозрачность панели").assertDoesNotExist()
+            ui.onNodeWithText("Тонкая настройка").aboveActions().performClick()
+            ui.onNodeWithContentDescription("Прозрачность панели").aboveActions()
+            ui.onNodeWithText("65%").assertIsDisplayed()
+            snapshot(screen,"thirteen-tuning")
+            ui.onNodeWithContentDescription("Блики").aboveActions()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(31f) }
+            ui.onNodeWithContentDescription("Графитовый").aboveActions().performClick()
+            ui.onNodeWithContentDescription("Чистый белый").aboveActions().performClick()
+            ui.onNodeWithText("31%").assertExists()
+            tap("Сохранить")
+            ui.waitUntil(8000) { data().appearance.shine==31 }
+            screen.recreate()
+            awaitText("Персонализация")
+            tap("Персонализация")
+            ui.onNodeWithText("Тонкая настройка").aboveActions().performClick()
+            ui.onNodeWithText("Сбросить настройки оттенка").aboveActions().performClick()
+            ui.onNodeWithText("75%").assertExists()
+            ui.onNodeWithText("Сбросить оформление").aboveActions().performClick()
+            tap("Сбросить")
+            ui.onNodeWithText("Классика").assertIsSelected()
+            tap("Отмена")
+            Assert.assertEquals(31,data().appearance.shine)
+            ui.onNodeWithText("О приложении").performScrollTo()
+            ui.onNode(hasText("Настройки").and(isSelected())).performClick()
+            ui.onNodeWithText("Уведомления").assertIsDisplayed()
+        }
+    }
+
+    @Test fun thirteenDeviceSessionAcrossActivitiesAndLocks() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T10:18:02Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        runBlocking {app.store.updateData {glassDemo(now)}}
+        val manager=app.getSystemService(android.app.KeyguardManager::class.java)
+        val keyguard=org.robolectric.Shadows.shadowOf(manager)
+        keyguard.setIsDeviceSecure(true)
+        app.devicePrefs.edit().putBoolean("lock",true).apply()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                awaitText("Разблокировать")
+                screen.onActivity {
+                    Assert.assertTrue(it.guard.locked)
+                    Assert.assertTrue(it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE!=0)
+                    app.session.grant(app.session.epoch)
+                }
+                awaitText("Дни")
+                screen.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                screen.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                awaitText("Дни")
+                screen.recreate()
+                awaitText("Дни")
+                screen.onActivity { Assert.assertFalse(it.guard.locked) }
+                screen.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                keyguard.setIsDeviceLocked(true)
+                screen.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                awaitText("Разблокировать")
+                keyguard.setIsDeviceLocked(false)
+                screen.onActivity { app.session.grant(app.session.epoch) }
+                awaitText("Дни")
+                app.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_USER_PRESENT))
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                awaitText("Разблокировать")
+            }
+        } finally {
+            keyguard.setIsDeviceLocked(false)
+            app.devicePrefs.edit().remove("lock").apply()
+            app.session.revoke()
         }
     }
 }

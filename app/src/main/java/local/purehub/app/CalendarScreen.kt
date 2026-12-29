@@ -58,8 +58,12 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
         }) { showStats=it }
         Spacer(Modifier.height(9.dp))
         if(showStats) {
-            Statistics(h,now,statsScroll,data,share)
+            Statistics(h,now,tabScroll(statsScroll),data,share,choices,save)
             return@Column
+        }
+        val reduced=LocalAppearance.current.reducedEffects
+        OnReselect {
+            if(reduced) listState.scrollToItem(0) else listState.animateScrollToItem(0)
         }
         LazyColumn(Modifier.fillMaxSize(),state=listState,verticalArrangement=Arrangement.spacedBy(10.dp),
         contentPadding=PaddingValues(top=4.dp,bottom=DockSpace)) {
@@ -81,6 +85,13 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
                     }
                     IconButton(enabled=month<end,onClick={selectedMonth=month.plusMonths(1).toString()},
                         modifier=Modifier.semantics { contentDescription=loc("Следующий месяц","Next month","Sonraki ay") }) { Glyph(Mark.Right,20.dp) }
+                }
+                if(month!=end) {
+                    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+                        TextButton(onClick={selectedMonth=end.toString()}) {
+                            Text(loc("Сегодня","Today","Bugün"))
+                        }
+                    }
                 }
                 CalendarGrid(month,data,h.journal,editDay)
                 val keys=listOf(loc("Успех","Success","Başarı") to successColor,

@@ -6,7 +6,7 @@ PureHUB is an offline habit journal with no account, ads, analytics or internet 
 
 The app stores habits, names, units, dates, time zones, goals, streaks, reset reasons and comments, calendar notes, mood entries, spending, currency, the countdown and your settings in private app storage. It keeps up to 100 of its own notifications. Clear these in notification history. PureHUB cannot read other apps’ notifications. Widget photos are saved as small cropped copies without original metadata.
 
-The optional app lock relies on Android biometrics or the device credential. PureHUB receives the result, never a fingerprint or passcode. App lock covers the app interface. Widgets, notifications, exported cards and backups may be visible outside it. Turn off notifications, remove widgets or adjust lock-screen settings to limit visibility.
+The optional app lock relies on Android biometrics or the device credential. PureHUB receives the result, never a fingerprint or passcode. Access stays in memory until the phone locks or the app process ends. When protection is enabled, the recent apps preview is hidden. Widgets, notifications, exported cards and backups may be visible outside it. Turn off notifications, remove widgets or adjust lock-screen settings to limit visibility.
 
 ## Backups and deletion
 

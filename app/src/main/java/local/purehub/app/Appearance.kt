@@ -68,9 +68,12 @@ data class Appearance(
     val neutral: Neutral? = null,
     val glassTransparency: Int = transparency,
     val showGoal: Boolean = true,
-    val showSavings: Boolean = true
+    val showSavings: Boolean = false,
+    val classicPanel: Int = 31,
+    val profiles: Map<String,GlassProfile> = emptyMap()
 ) {
-    fun valid() = transparency in 0..100 && frost in 0..100 && shine in 0..100 && glassTransparency in 0..100
+    fun valid() = currentGlass.valid() && classicPanel in 0..100 &&
+        profiles.all { (key,profile) -> key in profileKeys && profile.valid() }
 }
 
 // Update active slots only. Don't revive deleted counters, reorder hidden ones or overwrite

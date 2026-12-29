@@ -3,6 +3,10 @@ package local.purehub.app
 import androidx.compose.animation.core.*
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -93,10 +97,11 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
             val stacked=maxWidth<340.dp || LocalDensity.current.fontScale>1.08f || language==Language.TR
             val reserve=DockSpace+strip+(8+45+48+cards+(if(look.motivation) 74 else 0)+
                 (if(stacked) 114 else 58)).dp
-            val diameter = minOf(332.dp, maxWidth*.815f, (maxHeight*.42f).coerceAtLeast(206.dp),
+            val diameter = minOf(332.dp, maxWidth*(if(look.showSavings) .815f else .84f),
+                (maxHeight*(if(look.showSavings) .42f else .445f)).coerceAtLeast(206.dp),
                 (maxHeight-reserve).coerceAtLeast(218.dp))
             // The dot strip is anchored to the ring's bounds, outside the compressed pages.
-            Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(top=8.dp, bottom=DockSpace)) {
+            Box(Modifier.fillMaxSize().verticalScroll(tabScroll(scroll)).padding(top=8.dp, bottom=DockSpace)) {
                 HorizontalPager(state=pager, modifier=Modifier.fillMaxWidth(), key={ pages[it].id },
                     flingBehavior=PagerDefaults.flingBehavior(state=pager, snapAnimationSpec=glide),
                     verticalAlignment=Alignment.Top) { page ->
@@ -115,7 +120,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                         translationX = if(look.reducedEffects) 0f else size.width * .5f * offset
                         alpha = (1f - travel*travel).coerceIn(0f,1f)
                     },horizontalAlignment=Alignment.CenterHorizontally) {
-                        Ring(habit,now,diameter=diameter)
+                        Ring(habit,now,diameter=diameter,onEdit={ tap(); edit(habit.id) })
                         Spacer(Modifier.height(strip))
                         ScalePicker(period) { next ->
                             period=next
@@ -198,12 +203,19 @@ fun Fitted(text: String, width: Dp, height: Dp, desired: TextUnit, weight: FontW
 }
 
 @Composable
-fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = null) {
+fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = null, onEdit:(()->Unit)?=null) {
     val reading=habit.reading(now)
     val n=reading.count
     val unit=habit.scale.unit(n)
     val bounds=if (diameter!=null) Modifier.size(diameter) else Modifier.widthIn(max=if(preview) 182.dp else 354.dp).fillMaxWidth(if(preview) 1f else .82f).aspectRatio(1f)
-    BoxWithConstraints(bounds.clearAndSetSemantics {
+    // Keep the gesture alive across second ticks. Pager movement cancels a pending long press.
+    val edit by rememberUpdatedState(onEdit)
+    val editLabel=loc("Изменить счётчик","Edit counter","Sayacı düzenle")
+    val gesture=if(onEdit==null) Modifier else Modifier.pointerInput(habit.id) {
+        detectTapGestures(onLongPress={ edit?.invoke() })
+    }
+    BoxWithConstraints(bounds.then(gesture).clearAndSetSemantics {
+            if(onEdit!=null) onLongClick(label=editLabel) { onEdit(); true }
             contentDescription="${habit.label}, $n $unit, ${reading.detail}"
             progressBarRangeInfo=ProgressBarRangeInfo(reading.fraction,0f..1f)
         },contentAlignment=Alignment.Center) {
@@ -224,7 +236,7 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = n
                     FontWeight.Medium,secondary,lines=2,compact=true)
             }
             Spacer(Modifier.height(d*.018f))
-            transition.PeriodLine(look) { scale ->
+            transition.PeriodLine(look,digits=true) { scale ->
                 val display=if(scale==habit.scale) reading else habit.copy(scale=scale).reading(now)
                 Fitted(display.count.toString(),d*.82f,d*.393f,(d.value*.345f).sp,FontWeight.Black,ink,digits=true)
             }
@@ -243,7 +255,7 @@ fun Ring(habit: Habit, now: Instant, preview: Boolean = false, diameter: Dp? = n
 
 // Each line rolls in its own slot. A ticking clock changes the text without restarting the transition.
 @Composable
-private fun Transition<Scale>.PeriodLine(look:Appearance,content:@Composable (Scale)->Unit) {
+private fun Transition<Scale>.PeriodLine(look:Appearance,digits:Boolean=false,content:@Composable (Scale)->Unit) {
     val speed=look.speed
     // Feather the slot edges only while rolling. At rest no offscreen layer is needed.
     val slot=Modifier.drawWithCache {
@@ -266,12 +278,19 @@ private fun Transition<Scale>.PeriodLine(look:Appearance,content:@Composable (Sc
         }
     }
     AnimatedContent(slot,transitionSpec={
-        val dir=if(look.reducedEffects) 0 else if(targetState.ordinal>initialState.ordinal) 1 else -1
-        val travel=tween<IntOffset>(speed.duration(310),easing=FastOutSlowInEasing)
-        (fadeIn(tween(speed.duration(215),easing=LinearOutSlowInEasing)) +
-            slideInVertically(travel) { dir*it }) togetherWith
-            (fadeOut(tween(speed.duration(210),delayMillis=speed.duration(48),easing=FastOutLinearInEasing)) +
-                slideOutVertically(travel) { -dir*it })
+        if(look.reducedEffects) fadeIn(snap()) togetherWith fadeOut(snap())
+        else {
+            val dir=if(targetState.ordinal>initialState.ordinal) 1 else -1
+            val travel=tween<IntOffset>(speed.duration(375),easing=FastOutSlowInEasing)
+            val zoom=tween<Float>(speed.duration(355),easing=FastOutSlowInEasing)
+            val distance=if(digits) .72f else .92f
+            (fadeIn(tween(speed.duration(235),delayMillis=speed.duration(80))) +
+                scaleIn(zoom,initialScale=if(digits) .86f else 1f) +
+                slideInVertically(travel) { (dir*it*distance).toInt() }) togetherWith
+                (fadeOut(tween(speed.duration(190))) +
+                    scaleOut(zoom,targetScale=if(digits) .86f else 1f) +
+                    slideOutVertically(travel) { (-dir*it*distance).toInt() })
+        }
     },contentAlignment=Alignment.Center) { content(it) }
 }
 
@@ -357,7 +376,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, more:(Extra,Str
     val habit = prefs.active.firstOrNull { it.id == prefs.selected } ?: prefs.active.first()
     val progress = remember(habit,now.epochSecond) { habit.progress(now,showUpcoming=true) }
     val days = habit.fullDays(now)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
+    Column(Modifier.fillMaxSize().verticalScroll(tabScroll()).padding(bottom=DockSpace)) {
         Heading(loc("Награды","Awards","Ödüller"))
         HabitChooser(prefs.active,habit,select)
         Spacer(Modifier.height(10.dp))

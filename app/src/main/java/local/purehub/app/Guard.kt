@@ -3,7 +3,10 @@ package local.purehub.app
 import androidx.core.content.edit
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -22,57 +25,106 @@ import androidx.compose.ui.unit.*
 
 val Context.devicePrefs get()=getSharedPreferences("purehub-device",Context.MODE_PRIVATE)
 
+// A successful check lives only in this process. Neither saved instance state nor
+// a backup can restore it. A lock also invalidates callbacks from an older check.
+internal class UnlockSession {
+    var unlocked by mutableStateOf(false)
+        private set
+    var epoch=0L
+        private set
+
+    fun revoke() {
+        epoch++
+        unlocked=false
+    }
+    fun grant(request:Long):Boolean {
+        if(request!=epoch) return false
+        unlocked=true
+        return true
+    }
+    fun observe(context:Context) {
+        val manager=context.getSystemService(KeyguardManager::class.java)
+        val receiver=object:BroadcastReceiver() {
+            override fun onReceive(context:Context,intent:Intent) {
+                // Turning the screen off may precede a delayed device lock. USER_PRESENT
+                // catches a lock dismissed before the activity next resumes.
+                if(manager.isDeviceLocked || intent.action==Intent.ACTION_USER_PRESENT) revoke()
+            }
+        }
+        ContextCompat.registerReceiver(context,receiver,IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        },ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+}
+
 class AppGuard(private val host:MainActivity) {
     private val keyguard get()=host.getSystemService(KeyguardManager::class.java)
+    private val session get()=(host.application as HubApp).session
     var enabled by mutableStateOf(false)
         private set
-    var locked by mutableStateOf(false)
-        private set
+    val locked get()=enabled && !session.unlocked
     var message by mutableStateOf("")
         private set
     private var intentMode:Boolean?=null
+    private var requestEpoch:Long?=null
     private var signal:CancellationSignal?=null
     private val verify=host.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if(result.resultCode==android.app.Activity.RESULT_OK) verified(intentMode)
+        val pending=requestEpoch
+        requestEpoch=null
+        if(result.resultCode==android.app.Activity.RESULT_OK && pending!=null) verified(intentMode,pending)
         else message=loc("Проверка отменена.","Authentication cancelled.","Doğrulama iptal edildi.")
         intentMode=null
     }
     private fun secure() {
         if(enabled) host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else host.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(Build.VERSION.SDK_INT>=33) host.setRecentsScreenshotEnabled(!enabled)
     }
     fun start() {
         enabled=host.devicePrefs.getBoolean("lock",false)
-        locked=enabled
+        if(keyguard.isDeviceLocked) session.revoke()
         secure()
     }
     fun background() {
-        signal?.cancel()
+        val old=signal
         signal=null
-        if(enabled) locked=true
+        old?.cancel()
+        if(keyguard.isDeviceLocked) session.revoke()
     }
-    private fun verified(change:Boolean?) {
+    private fun verified(change:Boolean?,epoch:Long) {
+        if(keyguard.isDeviceLocked) { session.revoke(); return }
+        if(!session.grant(epoch)) return
         if(change!=null) {
             host.devicePrefs.edit { putBoolean("lock",change) }
             enabled=change
+            if(!change) session.revoke()
             secure()
         }
-        locked=false
         message=""
     }
     private fun credential(change:Boolean?) {
-        signal?.cancel()
+        val old=signal
         signal=null
+        old?.cancel()
         val intent=keyguard.createConfirmDeviceCredentialIntent("PureHUB",loc("Подтверди вход","Confirm your identity","Kimliğini doğrula"))
         if(intent==null) { message=loc("Настрой блокировку экрана в Android.","Set up a screen lock in Android.","Android’de ekran kilidi ayarla."); return }
         intentMode=change
-        runCatching { verify.launch(intent) }.onFailure { message=loc("Проверка недоступна.","Authentication unavailable.","Doğrulama kullanılamıyor.") }
+        requestEpoch=session.epoch
+        runCatching { verify.launch(intent) }.onFailure {
+            requestEpoch=null
+            message=loc("Проверка недоступна.","Authentication unavailable.","Doğrulama kullanılamıyor.")
+        }
     }
     fun request(change:Boolean?=null,code:Boolean=false) {
         message=""
         if(!keyguard.isDeviceSecure) { message=loc("Настрой блокировку экрана в Android.","Set up a screen lock in Android.","Android’de ekran kilidi ayarla.");return }
         if(code) { credential(change);return }
-        signal?.cancel()
+        val epoch=session.epoch
+        val old=signal
+        signal=null
+        old?.cancel()
         val token=CancellationSignal()
         signal=token
         try {
@@ -86,7 +138,7 @@ class AppGuard(private val host:MainActivity) {
                 }
                 builder.build().authenticate(token,host.mainExecutor,object:BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult) {
-                        if(signal==token) { signal=null;verified(change) }
+                        if(signal==token) { signal=null;verified(change,epoch) }
                     }
                     override fun onAuthenticationError(errorCode:Int,errString:CharSequence) {
                         if(signal!=token) return
@@ -101,7 +153,7 @@ class AppGuard(private val host:MainActivity) {
                 message=loc("Приложи палец к сканеру.","Touch the fingerprint sensor.","Parmağını sensöre dokundur.")
                 reader.authenticate(null,token,0,object:FingerprintManager.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result:FingerprintManager.AuthenticationResult) {
-                        if(signal==token) {signal=null;verified(change)}
+                        if(signal==token) {signal=null;verified(change,epoch)}
                     }
                     override fun onAuthenticationError(code:Int,text:CharSequence) {
                         if(signal==token) message=text.toString()
@@ -122,7 +174,9 @@ fun ProtectionOption() {
         Text(guard.message,Modifier.padding(12.dp),color=secondary)
         TextButton(onClick={guard.request(!guard.enabled,true)}) { Text(loc("Код устройства","Device passcode","Cihaz şifresi")) }
     }
-    Text(loc("Вход по биометрии или коду устройства. Виджеты, уведомления и копии остаются видимыми.","Use biometrics or your device passcode. Widgets, notifications and backups remain visible.","Biyometri veya cihaz şifresiyle giriş yap. Widget’lar, bildirimler ve yedekler görünür kalır."),
+    Text(loc("После входа PureHUB открыт до блокировки телефона или завершения процесса. Виджеты, уведомления и копии остаются видимыми.",
+        "PureHUB stays open until the phone locks or the app process ends. Widgets, notifications and backups remain visible.",
+        "Telefon kilitlenene veya uygulama işlemi sonlanana kadar PureHUB açık kalır. Widget’lar, bildirimler ve yedekler görünür kalır."),
         Modifier.padding(start=14.dp,end=14.dp,bottom=14.dp),fontSize=14.sp,color=secondary)
 }
 

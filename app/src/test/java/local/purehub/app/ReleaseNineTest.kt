@@ -56,7 +56,7 @@ class ReleaseNineTest {
     @Test fun backupIncludesPreferencesWithoutSchedulingOrDevicePermissions() {
         val data=Backup.encode(armed(prefs))
         val text=data.decodeToString()
-        assertTrue("PureHUB/7" in text)
+        assertTrue("PureHUB/8" in text)
         assertFalse(text.contains("reminderState"))
         val copy=Backup.decode(data.inputStream(),due)
         assertEquals(opts,copy.active.first().alerts)
@@ -67,7 +67,7 @@ class ReleaseNineTest {
         }
         val j=Journal(target=14,saving=Saving(3000,MoneyUnit.TRY)).withNote(LocalDate.of(2026,12,25),"Запись")
         val old=Prefs(ready=true).update(a.copy(alerts=AlertOptions(),journal=j))
-        val prior=Backup.encode(old).decodeToString().replace("PureHUB/7","PureHUB/4")
+        val prior=Backup.encode(old).decodeToString().replace("PureHUB/8","PureHUB/4")
         assertEquals(old,Backup.decode(prior.byteInputStream(),due))
     }
 

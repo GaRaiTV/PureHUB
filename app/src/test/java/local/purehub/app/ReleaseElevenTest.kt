@@ -57,11 +57,11 @@ class ReleaseElevenTest {
         val read=Backup.decode(old.byteInputStream(),now)
         assertEquals(53,read.appearance.glassTransparency)
         assertEquals(RingTone.Mint,read.appearance.tint)
-        assertTrue(read.appearance.showSavings && read.appearance.showGoal)
+        assertTrue(!read.appearance.showSavings && read.appearance.showGoal)
         assertEquals(90,read.active.single().journal.target)
         assertEquals("Запись",read.active.single().journal.notes[today.toString()])
         val stored=old.replace("\"format\":\"PureHUB/6\",\"counters\"","\"version\":1,\"ready\":true,\"habits\"")
-        assertEquals(read,PrefsSerializer.readFrom(stored.byteInputStream()))
+        assertEquals(read,VersionTwo.migrate(PrefsSerializer.readFrom(stored.byteInputStream())))
     }
 
     @Test fun moodsSurviveUndoAndExport() {
@@ -72,7 +72,7 @@ class ReleaseElevenTest {
         assertEquals(j,withMood.journal)
         val state=p.update(withMood).copy(appearance=Appearance(glass=true,neutral=Neutral.Black,glassTransparency=42,showGoal=false))
         val raw=Backup.encode(state).decodeToString()
-        assertTrue(raw.contains("PureHUB/7"))
+        assertTrue(raw.contains("PureHUB/8"))
         assertEquals(state,Backup.decode(raw.byteInputStream(),now))
         for (bad in listOf(raw.replace("2026-12-27","2026-12-28"),raw.replace("Great","unknown"),
             raw.replace("42","142"))) assertTrue(runCatching { Backup.decode(bad.byteInputStream(),now) }.isFailure)
@@ -91,7 +91,7 @@ class ReleaseElevenTest {
         assertEquals(Symbol.Lotus,result.active.single().style.symbol)
         assertEquals(31,result.appearance.transparency)
         assertEquals(100,result.appearance.glassTransparency)
-        assertTrue(p.appearance.showSavings)
+        assertFalse(p.appearance.showSavings)
     }
 
     @Test fun pauseAndAnimationBoundaries() {

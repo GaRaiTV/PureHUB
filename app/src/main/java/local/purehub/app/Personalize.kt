@@ -87,57 +87,83 @@ fun Personalize(prefs: Prefs, clock: Clock, save: Save, preview:(Appearance?)->U
             }
             Section(loc("Скорость анимации","Animation speed","Animasyon hızı"))
             Segments(Speed.entries,look.speed,{ it.label }) { speed -> change { it.copy(speed=speed) } }
-            Section(loc("Нижняя панель","Bottom bar","Alt çubuk"))
-            Panel {
-                Column(Modifier.padding(horizontal=15.dp,vertical=6.dp)) {
-                    SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),look.transparency) { n ->
-                        change { it.copy(transparency=n) }
-                    }
-                }
-            }
         }
     }
 }
 
 @Composable
 private fun DesignControls(look:Appearance,change:((Appearance)->Appearance)->Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var reset by rememberSaveable { mutableStateOf(false) }
+    val tap=pulse()
     Section(loc("Стиль интерфейса","Interface style","Arayüz stili"))
     Segments(listOf(false,true),look.glass,{
         if(it) loc("Жидкое стекло","Liquid glass","Sıvı cam") else loc("Классика","Classic","Klasik")
-    }) { glass -> change { it.copy(glass=glass,reducedEffects=glass && it.reducedEffects) } }
-    if (look.glass) {
-        Spacer(Modifier.height(12.dp))
-        Panel {
+    }) { glass -> change { it.switchStyle(glass) } }
+    Spacer(Modifier.height(12.dp))
+    Panel {
+        if(look.glass) {
             Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)) {
                 Text(loc("Оттенок · ","Tint · ","Renk · ")+(look.neutral?.label ?: look.tint.label),
                     fontSize=16.sp,modifier=Modifier.padding(vertical=8.dp))
                 ColorChoices(RingTone.entries,look.tint.takeIf { look.neutral==null },{ it.label },{ it.tint }) { tint ->
-                    change { it.copy(tint=tint,neutral=null) }
+                    change { it.selectShade(tint) }
                 }
                 ColorChoices(Neutral.entries,look.neutral,{ it.label },{ Color(it.argb) }) { tint ->
-                    change { it.copy(neutral=tint) }
-                }
-                SliderLevel(loc("Прозрачность стекла","Glass transparency","Cam saydamlığı"),look.glassTransparency) { value ->
-                    change { it.copy(glassTransparency=value) }
-                }
-                if (!look.reducedEffects) {
-                    SliderLevel(loc("Блики","Highlights","Parlaklık"),look.shine) { value -> change { it.copy(shine=value) } }
-                    if(android.os.Build.VERSION.SDK_INT>=31) {
-                        SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),look.frost) { value ->
-                            change { it.copy(frost=value) }
-                        }
-                    }
+                    change { it.selectShade(neutralColor=tint) }
                 }
             }
             Rule()
+            val state=if(expanded) loc("Развернуто","Expanded","Açık") else loc("Свернуто","Collapsed","Kapalı")
+            Row(Modifier.fillMaxWidth().semantics { stateDescription=state }
+                .clickable(role=Role.Button) { tap(); expanded=!expanded }
+                .heightIn(min=51.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Glyph(Mark.Gear,23.dp)
+                Spacer(Modifier.width(14.dp))
+                Text(loc("Тонкая настройка","Fine tuning","İnce ayarlar"),Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.Medium)
+                Box(Modifier.rotate(if(expanded) -90f else 90f)) { Glyph(Mark.Right,18.dp) }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(!look.glass || expanded) {
+            Column(Modifier.padding(horizontal=14.dp,vertical=6.dp)) {
+                if(look.glass) {
+                    SliderLevel(loc("Прозрачность стекла","Glass transparency","Cam saydamlığı"),look.glassTransparency) { value ->
+                        change { it.copy(glassTransparency=value) }
+                    }
+                    if (!look.reducedEffects) {
+                        SliderLevel(loc("Блики","Highlights","Parlaklık"),look.shine) { value -> change { it.copy(shine=value) } }
+                        if(android.os.Build.VERSION.SDK_INT>=31) {
+                            SliderLevel(loc("Размытие под панелью","Blur behind bar","Çubuk arkasında bulanıklık"),look.frost) { value ->
+                                change { it.copy(frost=value) }
+                            }
+                        }
+                    }
+                }
+                SliderLevel(loc("Прозрачность панели","Bar transparency","Çubuk saydamlığı"),look.transparency) { value ->
+                    change { it.copy(transparency=value) }
+                }
+                if(look.glass) TextButton(onClick={change { it.restoreShade() }},enabled=look.currentGlass!=look.preset) {
+                    Text(loc("Сбросить настройки оттенка","Reset this tint","Bu rengi sıfırla"))
+                }
+            }
+        }
+        if(look.glass) {
+            Rule()
             Option(Mark.Bolt,loc("Упростить эффекты","Reduce effects","Efektleri azalt"),checked=look.reducedEffects,
                 toggle={ reduce -> change { it.copy(reducedEffects=reduce) } })
+            if(look.reducedEffects) Text(loc("Размытие, свечение и блики отключены.",
+                "Blur, glow and highlights are off.","Bulanıklık, ışıma ve yansımalar kapalı."),
+                Modifier.padding(start=12.dp,end=12.dp,bottom=12.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
         }
-        Text(loc("В упрощённом режиме отключаются размытие, свечение и блики.",
-            "Reduced effects turns off blur, glow and highlights.",
-            "Bu modda bulanıklık, ışıma ve yansımalar kapanır."),
-            Modifier.padding(8.dp),fontSize=14.sp,lineHeight=19.sp,color=secondary)
     }
+    val resetLabel=loc("Сбросить оформление","Reset appearance","Görünümü sıfırla")
+    if(look!=look.resetDesign()) TextButton(onClick={reset=true}) { Text(resetLabel) }
+    if(reset) AlertDialog(onDismissRequest={reset=false},title={Text(resetLabel)},
+        text={Text(loc("Вернём классический стиль, стандартные оттенки и скорость анимации. Счётчики и карточки на главной сохранятся.",
+            "Restore Classic, default tints and animation speed. Counters and home cards will stay as they are.",
+            "Klasik stil, renkler ve animasyon hızı varsayılana döner. Sayaçlar ve ana sayfa kartları korunur."))},
+        dismissButton={TextButton(onClick={reset=false}) { Text(loc("Отмена","Cancel","İptal")) }},
+        confirmButton={TextButton(onClick={change { it.resetDesign() }; reset=false;expanded=false}) { Text(loc("Сбросить","Reset","Sıfırla")) }})
 }
 
 @Composable

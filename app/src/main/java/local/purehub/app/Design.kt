@@ -129,7 +129,7 @@ val plate @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 val track @Composable get() = MaterialTheme.colorScheme.outlineVariant
 
 @Composable
-fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appearance: Appearance = Appearance(), content: @Composable () -> Unit) {
+fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appearance: Appearance = Appearance(), regularFeedback: Boolean = false, content: @Composable () -> Unit) {
     val palette=remember(dark,amoled,appearance.neutral,appearance.tint) {
         glassColors(appearance,dark,amoled)
     }
@@ -144,8 +144,9 @@ fun PureHUBTheme(dark: Boolean, haptic: Boolean, amoled: Boolean = false, appear
         surfaceVariant = Color(0xFFF6F6F9), onSurfaceVariant = if(appearance.glass) Color(0xFF383B44) else Color(0xFF53535B),
         outlineVariant = Color(0xFFEBEBEF), tertiary = Color(0xFF44C900)
     )
-    val tap = rememberSoftTap(haptic)
-    CompositionLocalProvider(LocalGlass provides palette, LocalTap provides tap, LocalAppearance provides appearance, LocalAmoled provides amoled) { MaterialTheme(colorScheme = scheme, content = content) }
+    val tap = rememberSoftTap(haptic, regularFeedback)
+    val glass = animatedPalette(palette,appearance,appearance.darkScene(dark))
+    CompositionLocalProvider(LocalGlass provides glass, LocalTap provides tap, LocalAppearance provides appearance, LocalAmoled provides amoled) { MaterialTheme(colorScheme = scheme, content = content) }
 }
 
 @Composable

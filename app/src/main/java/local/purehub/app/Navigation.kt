@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 
 val DockSpace:Dp
@@ -117,12 +118,39 @@ internal fun Modifier.frostedEdge(extra: Dp = 0.dp): Modifier {
     }
 }
 
+// Bind only the visible tab. Retain the individual scroll positions on tab changes.
+private class Reselect { var action:(()->Unit)?=null }
+private val LocalReselect=staticCompositionLocalOf<Reselect?> { null }
+
+@Composable
+internal fun OnReselect(block:suspend ()->Unit) {
+    val tab=LocalReselect.current ?: return
+    val scope=rememberCoroutineScope()
+    val action by rememberUpdatedState(block)
+    DisposableEffect(tab) {
+        val run:()->Unit={ scope.launch { action() }; Unit }
+        tab.action=run
+        onDispose { if(tab.action===run) tab.action=null }
+    }
+}
+
+@Composable
+internal fun tabScroll(state:ScrollState=rememberScrollState()):ScrollState {
+    val look=LocalAppearance.current
+    OnReselect {
+        if(look.reducedEffects) state.scrollTo(0)
+        else state.animateScrollTo(0,tween(look.speed.duration(360),easing=FastOutSlowInEasing))
+    }
+    return state
+}
+
 @Composable
 fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false,
                       form:Boolean=false, content: @Composable BoxScope.() -> Unit) {
     val look=LocalAppearance.current
     val speed=look.speed
     val insets=WindowInsets.safeDrawing
+    val reselect=remember(selected,nested) { Reselect() }
     val previous=remember { mutableStateOf(selected) }
     val enter=remember(selected) { Animatable((previous.value.ordinal-selected.ordinal).coerceIn(-1,1).toFloat()) }
     LaunchedEffect(selected) {
@@ -132,7 +160,7 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
     Box(Modifier.fillMaxSize()) {
         val overlay=if(nested && look.glass) DockSpace else 0.dp
         val edge=if(form || nested && !look.glass) Modifier else Modifier.frostedEdge()
-        CompositionLocalProvider(LocalDockOverlay provides overlay) {
+        CompositionLocalProvider(LocalDockOverlay provides overlay,LocalReselect provides reselect) {
             Box(Modifier.fillMaxSize().then(edge)) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     alpha=1f-.45f*kotlin.math.abs(enter.value)
@@ -141,7 +169,11 @@ fun NavigationSurface(selected: Tab, change: (Tab) -> Unit, nested:Boolean=false
             }
         }
         Box(Modifier.align(Alignment.BottomCenter)
-            .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))) { Dock(selected,change,allowReselect=nested) }
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))) {
+            Dock(selected,{ next ->
+                if(next==selected && !nested) reselect.action?.invoke() else change(next)
+            },allowReselect=true)
+        }
     }
 }
 

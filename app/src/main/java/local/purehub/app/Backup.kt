@@ -30,15 +30,16 @@ private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: 
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
                             val minute: Int, val daily: Boolean, val awards: Boolean,
-                            val countdown: Countdown? = null, val appearance: Appearance = Appearance())
+                            val countdown: Countdown? = null, val appearance: Appearance = Appearance(),
+                            val regularFeedback:Boolean = false)
 
 object Backup {
-    private const val FORMAT = "PureHUB/7"
+    private const val FORMAT = "PureHUB/8"
     const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
         val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal,it.alerts) }
-        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance))
+        return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance,p.regularFeedback))
             .encodeToByteArray().also { require(it.size<=MAX_BYTES) }
     }
 
@@ -54,7 +55,7 @@ object Backup {
         val file=Json.decodeFromString<CopyFile>(out.toByteArray().decodeToString(throwOnInvalidSequence=true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5","PureHUB/6",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) && file.minute in 0..1439 && file.selected in keys)
         require(file.appearance.valid())
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
@@ -67,8 +68,8 @@ object Backup {
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
             val zone=ZoneId.of(row.zone)
-            require(file.format in setOf("PureHUB/4","PureHUB/5","PureHUB/6",FORMAT) || row.journal==Journal())
-            require(row.alerts.valid() && (file.format in setOf("PureHUB/5","PureHUB/6",FORMAT) || row.alerts==AlertOptions()))
+            require(file.format in setOf("PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) || row.journal==Journal())
+            require(row.alerts.valid() && (file.format in setOf("PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) || row.alerts==AlertOptions()))
             row.journal.validate(row.epoch,now.atZone(zone).toLocalDate())
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
             if (row.id !in ids) {
@@ -78,7 +79,9 @@ object Backup {
         }
         require(habits.filter { it.custom }.groupBy { it.name.lowercase() }.none { it.value.size>1 })
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
-            haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,appearance=file.appearance).choose(file.selected)
+            haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,
+            regularFeedback=file.regularFeedback,
+            appearance=if(file.format==FORMAT) file.appearance else file.appearance.copy(showSavings=false)).choose(file.selected)
     }
 
     fun restore(old: Prefs, copy: Prefs) = copy.copy(habits=copy.habits.map { h ->

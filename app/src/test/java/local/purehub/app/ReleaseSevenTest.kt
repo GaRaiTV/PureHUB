@@ -46,7 +46,7 @@ class ReleaseSevenTest {
             .copy(appearance=Appearance(67,Speed.Fast,false),theme=ThemeMode.Amoled,countdown=timer)
         val json=Backup.encode(change).decodeToString()
         assertEquals(change,Backup.decode(json.byteInputStream(),now))
-        val prior=Backup.encode(p.copy(countdown=timer)).decodeToString().replace("PureHUB/7","PureHUB/2")
+        val prior=Backup.encode(p.copy(countdown=timer)).decodeToString().replace("PureHUB/8","PureHUB/2")
         assertEquals(p.copy(countdown=timer),Backup.decode(prior.byteInputStream(),now))
         assertTrue(runCatching { Backup.decode(json.replace("67,","147,").byteInputStream(),now) }.isFailure)
     }

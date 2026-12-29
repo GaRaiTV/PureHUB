@@ -62,12 +62,12 @@ class ReleaseTwelveTest {
         }
     }
 
-    @Test fun formatSevenPreservesToneSymbolGlassAndFeedback() {
+    @Test fun currentFormatPreservesToneSymbolGlassAndFeedback() {
         val state=Prefs(ready=true,haptic=false,selected=h.id,
             appearance=Appearance(glass=true,neutral=Neutral.Graphite,frost=28))
             .update(custom).configure(7,listOf(h.id),WidgetLook(format=WidgetFormat.Pair))
         val bytes=Backup.encode(state)
-        assertTrue(bytes.decodeToString().contains("PureHUB/7"))
+        assertTrue(bytes.decodeToString().contains("PureHUB/8"))
         val restored=Backup.restore(state,Backup.decode(bytes.inputStream(),now))
         assertEquals(state.appearance,restored.appearance)
         assertFalse(restored.haptic)

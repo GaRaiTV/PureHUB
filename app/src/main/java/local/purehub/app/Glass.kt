@@ -52,26 +52,27 @@ internal fun glassColors(look:Appearance,dark:Boolean,amoled:Boolean):GlassColor
         sheet=lerp(Color.Black,colors.sheet,.59f))
 }
 
-internal val LocalGlass=staticCompositionLocalOf { glassColors(Appearance(),false,false) }
+internal val LocalGlass=compositionLocalOf { glassColors(Appearance(),false,false) }
+
+// Animate surfaces and lights together, switching contrast synchronously with text.
+@Composable
+internal fun animatedPalette(target:GlassColors,look:Appearance,dark:Boolean):GlassColors = key(dark,look.glass) {
+    val spec=tween<Color>(if(look.reducedEffects || !look.glass) 0 else look.speed.duration(300))
+    GlassColors(
+        animateColorAsState(target.ground,spec,label="Canvas").value,
+        animateColorAsState(target.upper,spec,label="Upper light").value,
+        animateColorAsState(target.lower,spec,label="Lower light").value,
+        animateColorAsState(target.sheet,spec,label="Glass").value,
+        animateColorAsState(target.edge,spec,label="Edge").value)
+}
 
 // Keep the canvas full-bleed, including the system gesture area.
 @Composable
 fun Modifier.backdrop():Modifier {
     val look=LocalAppearance.current
     if(!look.glass || LocalAmoled.current) return this
-    val palette=LocalGlass.current
-    val dark=ink.luminance()>.5f
-    val spec=tween<Color>(if(look.reducedEffects) 0 else look.speed.duration(240))
-    // Never animate through mid-grey against inverted text.
-    val (base,top,bottom)=key(dark) {
-        Triple(animateColorAsState(palette.ground,spec,label="Canvas"),
-            animateColorAsState(palette.upper,spec,label="Upper light"),
-            animateColorAsState(palette.lower,spec,label="Lower light"))
-    }
+    val (main,upper,lower)=LocalGlass.current
     return drawWithCache {
-        val main=base.value
-        val upper=top.value
-        val lower=bottom.value
         val field=Brush.linearGradient(listOf(lerp(main,upper,.25f),main,lerp(main,lower,.49f)))
         val radius=maxOf(size.width,size.height*.52f).coerceAtLeast(1f)
         fun light(color:Color,x:Float,y:Float,r:Float)=Brush.radialGradient(

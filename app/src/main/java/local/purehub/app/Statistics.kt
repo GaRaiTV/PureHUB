@@ -37,7 +37,7 @@ fun Habit.yearly(year:Int,now:Instant):List<Bucket> {
 }
 
 @Composable
-fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Unit) {
+fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Unit,choices:List<Habit>,save:Save) {
     val current=YearMonth.from(h.at(now.epochSecond))
     val first=YearMonth.from(data.first)
     var selected by rememberSaveable(h.id) { mutableStateOf(current.toString()) }
@@ -120,7 +120,7 @@ fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Un
             Option(Mark.Calendar,loc("Успешные дни","Successful days","Başarılı günler"),detail.log.successes.toString())
             Rule()
             Option(Mark.Refresh,loc("Срывы","Resets","Sıfırlama"),detail.log.restarts.toString())
-            if(rate!=null) {
+            if(rate!=null && month!=current) {
                 Rule()
                 Option(Mark.Wallet,loc("Экономия","Savings","Tasarruf"),rate.amount(detail.full))
             }
@@ -129,6 +129,63 @@ fun Statistics(h:Habit,now:Instant,scroll:ScrollState,data:MonthLog,share:()->Un
             "Only dates with a result count. Several resets on one date count once for this percentage.",
             "Yalnızca sonucu olan günler sayılır. Aynı gündeki sıfırlamalar oranı bir kez etkiler."),
             color=secondary,fontSize=14.sp,modifier=Modifier.padding(horizontal=6.dp))
+        SavingsSummary(h,now,streak,choices,save)
         Primary(loc("Поделиться достижением","Share achievement","Başarıyı paylaş"),action=share)
+    }
+}
+
+// All totals use integer minor units. Do not mix amounts with different currencies.
+internal fun List<Habit>.totalSavings(now:Instant):Map<MoneyUnit,Long> {
+    val totals=linkedMapOf<MoneyUnit,Long>()
+    for(habit in this) {
+        if(!habit.active) continue
+        val rate=habit.journal.saving ?: continue
+        totals[rate.unit]=totals.getOrDefault(rate.unit,0L)+rate.minor*habit.streaks(now).total
+    }
+    return totals.toSortedMap()
+}
+
+@Composable
+private fun SavingsSummary(h:Habit,now:Instant,stats:Streaks,choices:List<Habit>,save:Save) {
+    val rate=h.journal.saving
+    var opening by rememberSaveable(h.id) { mutableStateOf(false) }
+    val current=YearMonth.from(h.at(now.epochSecond))
+    val amounts=remember(choices,choices.map { it.fullDays(now) }) { choices.totalSavings(now) }
+    val showCombined=choices.count { it.active && it.journal.saving!=null }>1
+    Panel {
+        if(rate==null) {
+            Option(Mark.Wallet,loc("Учёт экономии","Track savings","Tasarruf takibi"),action={opening=true})
+        } else {
+            Option(Mark.Wallet,loc("Экономия за всё время","All-time savings","Toplam tasarruf"),
+                rate.amount(stats.total),iconTint=accent,action={opening=true})
+            Rule()
+            Column(Modifier.padding(horizontal=14.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                AmountLine(loc("За текущий месяц","This month","Bu ay"),rate.amount(h.paidDays(current,now)))
+                AmountLine(loc("Прогноз на 365 дней","365-day forecast","365 günlük tahmin"),rate.amount(365))
+            }
+        }
+        if(showCombined) {
+            Rule()
+            Column(Modifier.padding(horizontal=14.dp,vertical=12.dp)) {
+                Text(loc("По всем активным счётчикам","Across active counters","Tüm etkin sayaçlarda"),fontSize=14.sp,color=secondary)
+                amounts.forEach { (unit,minor) ->
+                    Text(Saving(minor,unit).amount(1),fontWeight=FontWeight.SemiBold,fontSize=21.sp,lineHeight=27.sp)
+                }
+            }
+        }
+    }
+    if(opening) SavingEditor(h,stats,{opening=false}) { next ->
+        save { state -> state.editHabit(h.id) { it.copy(journal=it.journal.copy(saving=next)) } }
+        opening=false
+    }
+}
+
+@Composable
+private fun AmountLine(caption:String,amount:String) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text(caption,Modifier.weight(1f),fontSize=15.sp,lineHeight=20.sp,color=secondary)
+        Spacer(Modifier.width(8.dp))
+        Text(amount,Modifier.weight(1f),fontWeight=FontWeight.Medium,fontSize=16.sp,
+            textAlign=androidx.compose.ui.text.style.TextAlign.End)
     }
 }

@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
                 if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced=false
             }
-            PureHUBTheme(themeDark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, appearance) {
+            PureHUBTheme(themeDark, prefs?.haptic ?: true, prefs?.theme==ThemeMode.Amoled, appearance, prefs?.regularFeedback==true) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.fillMaxSize().backdrop()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onResume() {
+        guard.start()
         super.onResume()
         app.commit()
     }
@@ -214,7 +215,7 @@ class MainActivity : ComponentActivity() {
                             tab == Tab.Settings -> screens.SaveableStateProvider("settings") {
                                 Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
                             }
-                            prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(bottom = DockSpace),
+                            prefs.active.isEmpty() -> Column(Modifier.align(Alignment.Center).verticalScroll(tabScroll()).padding(bottom = DockSpace),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Glyph(Mark.Watch, 54.dp, lime)
                                 Heading(loc("Выберите счётчик","Choose a counter","Sayaç seç"))

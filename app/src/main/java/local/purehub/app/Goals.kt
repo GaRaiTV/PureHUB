@@ -163,7 +163,7 @@ fun GoalEditor(h:Habit,days:Long,cancel:()->Unit,apply:(Int?)->Unit) {
 }
 
 @Composable
-private fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->Unit) {
+internal fun SavingEditor(h:Habit,stats:Streaks,cancel:()->Unit,apply:(Saving?)->Unit) {
     val before=h.journal.saving
     var raw by rememberSaveable(h.id) { mutableStateOf(before?.input().orEmpty()) }
     var unit by rememberSaveable(h.id) { mutableStateOf(before?.unit ?: MoneyUnit.RUB) }

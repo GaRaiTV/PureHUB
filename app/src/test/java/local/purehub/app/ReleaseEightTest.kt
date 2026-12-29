@@ -102,7 +102,7 @@ class ReleaseEightTest {
         assertEquals(h,Backup.decode(bytes.inputStream(),now).active.single())
         val old=p.update(base.copy(journal=Journal()))
         for (v in 1..5) {
-            val text=Backup.encode(old).decodeToString().replace("PureHUB/7","PureHUB/$v")
+            val text=Backup.encode(old).decodeToString().replace("PureHUB/8","PureHUB/$v")
             assertEquals(old,Backup.decode(text.byteInputStream(),now))
         }
     }

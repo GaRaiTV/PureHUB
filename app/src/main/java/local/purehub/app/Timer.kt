@@ -46,7 +46,7 @@ fun TimerScreen(timer: Countdown?,clock: Clock,save: Save,scroll:ScrollState,hom
     val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale) }
     val app=LocalContext.current.applicationContext as HubApp
     LaunchedEffect(finished,timer) { if(finished && timer.notify && !timer.notified) app.commit() }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom=DockSpace),
+    Column(Modifier.fillMaxSize().verticalScroll(tabScroll(scroll)).padding(bottom=DockSpace),
         horizontalAlignment=Alignment.CenterHorizontally) {
         Text(timer.title,modifier=Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold,
             fontSize=28.sp,lineHeight=32.sp,textAlign=TextAlign.Center)
@@ -131,7 +131,7 @@ private fun TimerForm(previous: Countdown?, clock: Clock, cancel: () -> Unit, st
         alarm=granted && context.notificationsAllowed()
         denied=!alarm
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=DockSpace)) {
+    Column(Modifier.fillMaxSize().verticalScroll(tabScroll()).padding(bottom=DockSpace)) {
         Heading(if(previous==null) loc("Обратный отсчёт","Countdown","Geri sayım") else loc("Изменить таймер","Edit timer","Zamanlayıcıyı düzenle"))
         OutlinedTextField(title,{ if(it.length<=TITLE_LIMIT) title=it },singleLine=true,
             label={Text(loc("Событие","Event","Etkinlik"))},placeholder={Text(loc("Например, отпуск","For example, holiday","Örneğin, tatil"))},modifier=Modifier.fillMaxWidth())

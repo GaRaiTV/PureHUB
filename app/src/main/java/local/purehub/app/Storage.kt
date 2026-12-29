@@ -25,7 +25,7 @@ object PrefsSerializer : Serializer<Prefs> {
     override suspend fun readFrom(input: InputStream): Prefs {
         try {
             return json.decodeFromString<Prefs>(input.readBytes().decodeToString()).also {
-                if (it.version !in 0..1) throw IOException(loc("Несовместимая версия данных","Unsupported data version","Desteklenmeyen veri sürümü"))
+                if (it.version !in 0..2) throw IOException(loc("Несовместимая версия данных","Unsupported data version","Desteklenmeyen veri sürümü"))
             }
         } catch (e: SerializationException) {
             throw CorruptionException(loc("Не удалось прочитать настройки","Could not read settings","Ayarlar okunamadı"), e)
@@ -48,12 +48,21 @@ object VersionOne : DataMigration<Prefs> {
     override suspend fun cleanUp() = Unit
 }
 
-val Context.store by dataStore("purehub.json", PrefsSerializer, produceMigrations = { listOf(VersionOne) })
+// Only change visibility. Never clear savings rates, history or individual widget settings.
+object VersionTwo : DataMigration<Prefs> {
+    override suspend fun shouldMigrate(currentData:Prefs)=currentData.version<2
+    override suspend fun migrate(currentData:Prefs)=currentData.copy(version=2,
+        appearance=currentData.appearance.copy(showSavings=false))
+    override suspend fun cleanUp() = Unit
+}
+
+val Context.store by dataStore("purehub.json", PrefsSerializer, produceMigrations = { listOf(VersionOne,VersionTwo) })
 typealias Edit = (Prefs) -> Prefs
 typealias Save = (Edit) -> Unit
 
 class HubApp : Application() {
-    override fun onCreate() { super.onCreate();language=readLanguage() }
+    internal val session=UnlockSession()
+    override fun onCreate() { super.onCreate();language=readLanguage();session.observe(this) }
     val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     var clock: Clock = Clock.systemUTC()
