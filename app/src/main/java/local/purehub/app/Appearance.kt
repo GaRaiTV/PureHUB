@@ -88,7 +88,8 @@ fun Prefs.reorder(ids: List<String>): Prefs {
 enum class WidgetFormat(private val labelText: Words, val slots: Int, val ratio: Float) {
     Tiny(Words("1×1"),1,1f), Pair(Words("2×1"),1,2f), Square(Words("2×2"),3,1f),
     Ring(Words("2×2 · Кольцо","2×2 · Ring","2×2 · Halka"),1,1f), Strip(Words("4×1"),1,4f), Wide(Words("4×2"),3,2f),
-    Large(Words("4×3"),5,4f/3f), Timer(Words("4×2 · Таймер","4×2 · Timer","4×2 · Sayaç"),0,2f);
+    Large(Words("4×3"),5,4f/3f), Timer(Words("4×2 · Таймер","4×2 · Timer","4×2 · Sayaç"),0,2f),
+    Quote(Words("4×3 · Цитата","4×3 · Quote","4×3 · Söz"),1,4f/3f);
 
     val label get()=labelText.value
 

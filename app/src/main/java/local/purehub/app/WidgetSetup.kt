@@ -30,16 +30,16 @@ fun WidgetSetup(prefs: Prefs, widgetId: Int, configureHabits: () -> Unit, save: 
         val name=AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider?.className
         widgetTypes.entries.firstOrNull { it.key.name==name }?.value ?: WidgetFormat.Square
     }
-    WidgetEditor(prefs,widgetId,format,configureHabits,save)
+    WidgetEditor(prefs,widgetId,format,configureHabits,save=save)
 }
 
 @Composable
 fun WidgetEditor(prefs: Prefs, widgetId: Int, wide: Boolean, configureHabits: () -> Unit,
                  save: (List<String>,WidgetLook) -> Unit) =
-    WidgetEditor(prefs,widgetId,if(wide) WidgetFormat.Wide else WidgetFormat.Square,configureHabits,save)
+    WidgetEditor(prefs,widgetId,if(wide) WidgetFormat.Wide else WidgetFormat.Square,configureHabits,save=save)
 
 @Composable
-fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHabits: () -> Unit,
+fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHabits: () -> Unit, dismiss:(()->Unit)?=null,
                  save: (List<String>,WidgetLook) -> Unit) {
     val tap=pulse()
     val wide=format.wide
@@ -47,7 +47,15 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
     val timer=format==WidgetFormat.Timer
     val app=LocalContext.current.applicationContext as HubApp
     val scope=rememberCoroutineScope()
-    val base=prefs.looks[widgetId] ?: WidgetLook()
+    val base=prefs.looks[widgetId]?.editable(format) ?: newLook(format)
+    val adding=dismiss!=null
+    var tone by rememberSaveable(widgetId) { mutableStateOf(requireNotNull(base.glassTone)) }
+    var shine by rememberSaveable(widgetId) { mutableIntStateOf(base.shine) }
+    var caption by rememberSaveable(widgetId) { mutableStateOf(base.caption) }
+    var showCaption by rememberSaveable(widgetId) { mutableStateOf(base.showCaption) }
+    var showIcon by rememberSaveable(widgetId) { mutableStateOf(base.showIcon) }
+    var showDate by rememberSaveable(widgetId) { mutableStateOf(base.showDate) }
+    var showDetail by rememberSaveable(widgetId) { mutableStateOf(base.showDetail) }
     var selected by rememberSaveable(widgetId) {
         mutableStateOf<List<String>>(ArrayList(prefs.widgets[widgetId].orEmpty().filter { id -> prefs.active.any { it.id==id } }
             .ifEmpty { prefs.active.map { it.id } }.take(limit)))
@@ -75,18 +83,19 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
             finally { busy=false }
         }
     }
-    val look=WidgetLook(frost,photo,blur,format,text,number,transparency,corners)
-    val cancel:()->Unit=androidx.activity.compose.LocalActivity.current.let { host -> { host?.finish(); Unit } }
+    val look=WidgetLook(frost,photo,blur,format,text,number,transparency,corners,tone,shine,showCaption,caption,showIcon,showDate,showDetail)
+    val cancel:()->Unit=dismiss ?: androidx.activity.compose.LocalActivity.current.let { host -> { host?.finish(); Unit } }
     val initialSelection=prefs.widgets[widgetId]?.filter { it in active }?.take(limit)
     val changed=look!=base.copy(format=format) || selected!=(initialSelection ?: active.take(limit))
-    guardedBack(changed,cancel)
-    val background by produceState<android.graphics.Bitmap?>(null,look.copy(number=100),wide) {
-        value=withContext(Dispatchers.Default) { WidgetGlass.render(look,wide) }
+    val up=guardedBack(changed,cancel)
+    val size=remember(widgetId,format) { if(widgetId>0) app.widgetSize(widgetId,format) else format.normalSize() }
+    val background by produceState<android.graphics.Bitmap?>(null,look.copy(number=100,caption=""),size) {
+        value=withContext(Dispatchers.Default) { WidgetGlass.render(look,wide,size.width,size.height-if(showCaption && size.height>=62) 20 else 0) }
     }
-    val compact=LocalConfiguration.current.screenHeightDp<620
+    val compact=LocalConfiguration.current.screenHeightDp<660 || LocalConfiguration.current.fontScale>1.25f
     val scroll=rememberScrollState()
     Column(Modifier.fillMaxSize().then(if(compact) Modifier.verticalScroll(scroll) else Modifier)) {
-        TopBar()
+        TopBar(back=up)
         Text(loc("Виджет ${format.label}","Widget ${format.label}","Widget ${format.label}"),fontWeight=FontWeight.Bold,fontSize=25.sp,lineHeight=29.sp,
             modifier=Modifier.padding(start=5.dp,bottom=10.dp))
         if (!timer && prefs.active.isEmpty()) {
@@ -102,18 +111,18 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                 WidgetFormat.Tiny -> 78.dp
                 WidgetFormat.Square,WidgetFormat.Ring -> 163.dp
                 WidgetFormat.Pair -> 168.dp
-                WidgetFormat.Large -> 286.dp
+                WidgetFormat.Large,WidgetFormat.Quote -> 286.dp
                 else -> 348.dp
             }
-            val size=Modifier.widthIn(max=width).fillMaxWidth().aspectRatio(format.ratio)
+            val frame=Modifier.widthIn(max=minOf(width,(245f*size.width/size.height).dp)).fillMaxWidth().aspectRatio(size.width.toFloat()/size.height)
             if ((timer || selected.isNotEmpty()) && backdrop!=null) {
-                AndroidView(factory={ FrameLayout(it) },modifier=size,update={ container ->
+                AndroidView(factory={ FrameLayout(it) },modifier=frame,update={ container ->
                     val state=prefs.configure(widgetId,selected,look)
-                    val view=app.widgetViews(state,widgetId,format,app.clock.instant(),backdrop)
+                    val view=app.widgetViews(state,widgetId,format,app.clock.instant(),backdrop,size)
                     container.removeAllViews()
                     container.addView(view.apply(container.context,container))
                 })
-            } else Box(size,contentAlignment=Alignment.Center) {
+            } else Box(frame,contentAlignment=Alignment.Center) {
                 if (!timer && selected.isEmpty()) Text(loc("Выбери счётчик","Choose a counter","Sayaç seç"),color=Color.Black)
             }
         }
@@ -145,31 +154,79 @@ fun WidgetEditor(prefs: Prefs, widgetId: Int, format: WidgetFormat, configureHab
                     modifier=Modifier.padding(8.dp),color=secondary,fontSize=14.sp)
                 if (prefs.active.size<MAX_COUNTERS) TextButton(onClick=configureHabits) { Text(loc("Включить другие привычки","Enable other habits","Diğer alışkanlıkları aç")) }
             }
+            if(selected.size>1) {
+                Section(loc("Порядок строк","Row order","Satır sırası"))
+                Panel {
+                    selected.forEachIndexed { index,id ->
+                        val item=prefs.active.firstOrNull { it.id==id } ?: return@forEachIndexed
+                        Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { HabitTitle(item,text="№${index+1} · ${item.settingName}",size=15.sp) }
+                            listOf(-1,1).forEach { step ->
+                                val hint=if(step<0) loc("Выше","Move up","Yukarı") else loc("Ниже","Move down","Aşağı")
+                                IconButton(enabled=index+step in selected.indices,
+                                    modifier=Modifier.semantics { contentDescription=hint+" "+item.label },
+                                    onClick={ selected=ArrayList(selected).apply { java.util.Collections.swap(this,index,index+step) } }) {
+                                    Box(Modifier.graphicsLayer { rotationZ=if(step<0) 180f else 0f }) { Glyph(Mark.Down,18.dp) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Section(loc("Видимые элементы","Visible elements","Görünür öğeler"))
+            Panel {
+                Option(Mark.Note,loc("Подпись под стеклом","Caption below glass","Camın altında başlık"),checked=showCaption,toggle={showCaption=it})
+                if(showCaption) OutlinedTextField(caption,{if(it.length<=28)caption=it},singleLine=true,
+                    placeholder={Text(format.defaultCaption(prefs.active.find { it.id==selected.firstOrNull() }))},
+                    modifier=Modifier.padding(12.dp).fillMaxWidth(),label={Text(loc("Своя подпись","Custom caption","Özel başlık"))})
+                if(format !in listOf(WidgetFormat.Tiny,WidgetFormat.Timer,WidgetFormat.Ring))
+                    Option(Mark.Sprout,loc("Значок","Icon","Simge"),checked=showIcon,toggle={showIcon=it})
+                if(format==WidgetFormat.Wide || timer)
+                    Option(Mark.Calendar,loc("Дата","Date","Tarih"),checked=showDate,toggle={showDate=it})
+                if(format==WidgetFormat.Tiny || format==WidgetFormat.Strip)
+                    Option(Mark.Chart,if(format==WidgetFormat.Tiny) loc("Единицы","Units","Birim") else loc("Шкала прогресса","Progress bar","İlerleme çubuğu"),
+                        checked=showDetail,toggle={showDetail=it})
+            }
             Section(loc("Текст · ${text.label}","Text · ${text.label}","Yazı · ${text.label}"))
             Panel {
                 Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)) {
                     ColorChoices(WidgetInk.entries,text,{ it.label },{ Color(it.argb) }) { text=it }
-                    SliderLevel(loc("Размер цифр","Number size","Sayı boyutu"),number,65f..130f) { number=it }
+                    SliderLevel(if(format==WidgetFormat.Quote) loc("Размер текста","Text size","Yazı boyutu") else loc("Размер цифр","Number size","Sayı boyutu"),number,65f..130f) { number=it }
                 }
             }
             Section(loc("Фон виджета","Widget background","Widget arka planı"))
             Panel {
                 Column(Modifier.padding(horizontal=16.dp)) {
-                    SliderLevel(loc("Матовость стекла","Glass opacity","Cam matlığı"),frost) { frost=it }
-                    SliderLevel(loc("Прозрачность фона","Background transparency","Arka plan saydamlığı"),transparency) { transparency=it }
-                    SliderLevel(loc("Скругление углов","Corner radius","Köşe yuvarlaklığı"),corners) { corners=it }
-                    if (photo!=null) SliderLevel(loc("Размытие фото","Photo blur","Fotoğraf bulanıklığı"),blur) { blur=it }
+                    Segments(WidgetGlassTone.entries,tone,{it.label}) { tone=it }
+                    SliderLevel(loc("Матовость стекла","Frost","Cam matlığı"),frost) { frost=it }
+                    SliderLevel(loc("Блики","Highlights","Parlaklık"),shine) { shine=it }
+                    SliderLevel(loc("Непрозрачность","Opacity","Opaklık"),100-transparency) { transparency=100-it }
+                    SliderLevel(loc("Скругление углов","Corner radius","Köşe yuvarlaklığı"),corners,8f..36f,unit=" dp") { corners=it }
+                    if (photo!=null) SliderLevel(loc("Размытие фото","Photo blur","Fotoğraf bulanıklığı"),blur,0f..25f,unit=" px") { blur=it }
                 }
                 Rule()
                 Option(Mark.Widget,if(photo==null) loc("Выбрать фото","Choose photo","Fotoğraf seç") else loc("Заменить фото","Change photo","Fotoğrafı değiştir"),
                     enabled=!busy,action={ if(!busy) choose.launch(arrayOf("image/*")) })
                 if (photo!=null) TextButton(enabled=!busy,onClick={photo=null}) { Text(loc("Вернуть стекло","Restore glass","Camı geri getir")) }
             }
+            TextButton(enabled=!busy,onClick={
+                val defaults=newLook(format)
+                tone=requireNotNull(defaults.glassTone)
+                frost=defaults.frost;photo=null;blur=defaults.blur;shine=defaults.shine
+                text=defaults.text;number=defaults.number;transparency=defaults.transparency;corners=defaults.corners
+                caption="";showCaption=defaults.showCaption;showIcon=true;showDate=true;showDetail=true
+            }) { Text(loc("Сбросить","Reset","Sıfırla")) }
+            Text(loc("Виджет виден без входа в PureHUB.","The widget is visible even when PureHUB is locked.","PureHUB kilitliyken de widget görünür."),
+                color=secondary,fontSize=14.sp,modifier=Modifier.padding(horizontal=8.dp))
             if (error) Text(loc("Не удалось открыть фото. Выбери другое изображение.","Could not open photo. Choose another image.","Fotoğraf açılamadı. Başka bir görsel seç."), color=MaterialTheme.colorScheme.error)
             Text(if (photo==null) loc("Для размытия выбери фото, например свои обои. Прозрачность и углы можно менять и без фото.","Choose a photo such as your wallpaper to blur. You can adjust transparency and corners without a photo.","Bulanıklaştırmak için duvar kâğıdı gibi bir fotoğraf seç. Saydamlığı ve köşeleri fotoğraf olmadan da değiştirebilirsin.")
                  else loc("Виджет сохраняет уменьшенный фрагмент фото на этом устройстве.","The widget stores a small crop of the photo on this device.","Widget fotoğrafın küçültülmüş bir bölümünü bu cihazda saklar."),
                  color=secondary,fontSize=14.sp,lineHeight=19.sp,modifier=Modifier.padding(8.dp))
         }
-        EditActions((timer || selected.size in 1..limit) && !busy && (changed || widgetId !in prefs.looks),cancel) { busy=true; save(selected.toList(),look) }
+        EditActions((timer || selected.size in 1..limit) && !busy && (changed || widgetId !in prefs.looks),cancel,
+            if(adding) loc("Добавить","Add","Ekle") else loc("Сохранить","Save","Kaydet")) {
+            busy=!adding
+            save(selected.toList(),look)
+        }
     }
 }

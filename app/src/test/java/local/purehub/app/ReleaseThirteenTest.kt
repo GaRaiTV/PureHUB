@@ -61,7 +61,7 @@ class ReleaseThirteenTest {
         assertEquals(prior.copy(version=2,appearance=prior.appearance.copy(showSavings=false)),after)
         assertEquals(prior.appearance.currentGlass,after.appearance.selectShade(RingTone.Mint)
             .selectShade(neutralColor=Neutral.White).currentGlass)
-        val oldFile=Backup.encode(prior).decodeToString().replace("PureHUB/8","PureHUB/7")
+        val oldFile=Backup.encode(prior).decodeToString().replace("PureHUB/9","PureHUB/7")
         assertEquals(after,Backup.decode(oldFile.byteInputStream(),now))
         val optIn=after.copy(appearance=after.appearance.selectShade(RingTone.Mint).copy(showSavings=true))
         for(mode in Feedback.entries) {

@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.launch
 import java.time.Instant
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 const val HABIT = "habit"
 const val CONFIGURE = "local.purehub.app.CHANGE_WIDGET"
@@ -28,10 +30,12 @@ fun Context.schedule(due: Instant?) {
     }
 }
 
-internal fun Context.openPage(habit: String?): PendingIntent {
+internal const val ROUTE="destination"
+internal fun Context.openPage(habit: String?, route:Extra?=null): PendingIntent {
     val intent = Intent(this, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(HABIT, habit)
+        if(route!=null) { putExtra(ROUTE,route.name);action="local.purehub.open."+route.name }
         data = android.net.Uri.Builder().scheme("purehub").authority("open").appendPath(habit ?: "summary").build()
     }
     return PendingIntent.getActivity(this, 0, intent, FLAGS)
@@ -52,7 +56,7 @@ fun Context.post(message: Delivery, habit: Habit? = null): Boolean {
         .setContentTitle(getString(R.string.app_name))
         .setContentText(message.body.replace("\n", " · "))
         .setStyle(Notification.BigTextStyle().bigText(message.body))
-        .setContentIntent(openPage(message.id))
+        .setContentIntent(openPage(message.id,if(!message.reminder && message.id!=null && message.id!=TIMER_ID) Extra.Achievements else null))
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setAutoCancel(true).build()
     try {
@@ -67,11 +71,11 @@ fun Context.post(message: Delivery, habit: Habit? = null): Boolean {
     return false
 }
 
-private fun BroadcastReceiver.async(context: Context, edit: Edit = { it }) {
+private fun BroadcastReceiver.async(context: Context, requested:Set<Int>?=null,edit: Edit = { it }) {
     val result = goAsync()
     val app = context.applicationContext as HubApp
     app.io.launch {
-        try { app.sync(edit) } finally { result?.finish() }
+        try { app.refresh(requested,edit) } finally { result?.finish() }
     }
 }
 
@@ -87,15 +91,18 @@ class Wake : BroadcastReceiver() {
 open class HubWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val format=widgetTypes.getValue(javaClass)
-        async(context) { prefs ->
+        async(context,ids.toSet()) { prefs ->
             val defaults=prefs.active.take(format.slots).map { it.id }
             if (defaults.isEmpty() && format.slots>0) prefs else ids.fold(prefs) { state,id ->
-                val look=state.looks[id] ?: WidgetLook()
+                val look=state.looks[id] ?: newLook(format)
                 // Keep both the existing order and temporarily disabled rows on refresh.
                 state.copy(widgets=state.widgets+(id to (state.widgets[id] ?: defaults)),
                     looks=state.looks+(id to look.copy(format=format)))
             }
         }
+    }
+    override fun onAppWidgetOptionsChanged(context:Context,manager:AppWidgetManager,id:Int,options:android.os.Bundle) {
+        async(context,setOf(id))
     }
     override fun onDeleted(context: Context, ids: IntArray) {
         async(context) { it.copy(widgets = it.widgets - ids.toSet(), looks = it.looks - ids.toSet()) }
@@ -109,6 +116,31 @@ class Strip : HubWidget()
 class Large : HubWidget()
 class CircleWidget : HubWidget()
 class TimerWidget : HubWidget()
+class QuoteWidget : HubWidget()
+
+// The launcher supplies the new id. The remaining configuration travels only
+// in a one-shot PendingIntent addressed to our own non-exported receiver.
+internal fun Context.pinWidget(ids:List<String>,look:WidgetLook):Boolean {
+    val manager=AppWidgetManager.getInstance(this)
+    if(!manager.isRequestPinAppWidgetSupported) return false
+    val provider=widgetTypes.entries.first { it.value==look.format }.key
+    val intent=Intent(this,PinResult::class.java).setAction("local.purehub.PIN."+java.util.UUID.randomUUID())
+        .putStringArrayListExtra("ids",ArrayList(ids)).putExtra("look",Json.encodeToString(look))
+    val flags=PendingIntent.FLAG_ONE_SHOT or if(Build.VERSION.SDK_INT>=31) PendingIntent.FLAG_MUTABLE else 0
+    val callback=PendingIntent.getBroadcast(this,0,intent,flags)
+    return manager.requestPinAppWidget(ComponentName(this,provider),null,callback).also { if(!it) callback.cancel() }
+}
+
+class PinResult:BroadcastReceiver() {
+    override fun onReceive(context:Context,intent:Intent) {
+        val id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,0)
+        val look=runCatching { Json.decodeFromString<WidgetLook>(intent.getStringExtra("look") ?: return) }.getOrNull() ?: return
+        val ids=intent.getStringArrayListExtra("ids") ?: return
+        val owner=AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return
+        if(owner.packageName!=context.packageName || widgetTypes.none { it.key.name==owner.className && it.value==look.format }) return
+        async(context) { it.configure(id,ids,look) }
+    }
+}
 
 val widgetTypes: Map<Class<out HubWidget>, WidgetFormat> = linkedMapOf(
     Tiny::class.java to WidgetFormat.Tiny,
@@ -118,14 +150,50 @@ val widgetTypes: Map<Class<out HubWidget>, WidgetFormat> = linkedMapOf(
     Strip::class.java to WidgetFormat.Strip,
     Wide::class.java to WidgetFormat.Wide,
     Large::class.java to WidgetFormat.Large,
-    TimerWidget::class.java to WidgetFormat.Timer
+    TimerWidget::class.java to WidgetFormat.Timer,
+    QuoteWidget::class.java to WidgetFormat.Quote
 )
 
-fun Context.drawWidgets(prefs: Prefs, now: Instant) {
+// Keep only visible fields. Private journal entries, reasons and letters are
+// never copied into the render cache. A provider refresh always bypasses it.
+internal data class WidgetRow(val id:String,val label:String,val epoch:Long?,val zone:String,
+    val days:Long,val style:CounterStyle,val scale:Scale,val goal:Int?,val date:Long?)
+internal data class WidgetSnapshot(val format:WidgetFormat,val look:WidgetLook?,val size:WidgetSize,
+    val locale:Language,val scale:Float,val rows:List<WidgetRow>,val event:Countdown?,val tick:Long?)
+internal fun Prefs.widgetSnapshot(id:Int,f:WidgetFormat,size:WidgetSize,fontScale:Float,now:Instant):WidgetSnapshot {
+    val event=countdown.takeIf { f==WidgetFormat.Timer }
+    val fields=rows(id).take(f.slots).map { h ->
+        WidgetRow(h.id,h.label,h.epoch,h.zone,h.fullDays(now),h.style,h.scale,h.journal.target,
+            if(f==WidgetFormat.Quote) h.at(now.epochSecond).toLocalDate().toEpochDay() else null)
+    }
+    val tick=when {
+        f==WidgetFormat.Ring -> now.epochSecond/60
+        event!=null && now.epochSecond<event.begin -> -(event.begin-now.epochSecond+59)/60
+        event!=null && now.epochSecond<event.end -> (event.end-now.epochSecond+59)/60
+        else -> null
+    }
+    return WidgetSnapshot(f,looks[id],size,language,fontScale,fields,event,tick)
+}
+
+internal fun HubApp.drawWidgets(prefs: Prefs, now: Instant,requested:Set<Int> = emptySet()) {
+    val live=mutableSetOf<Int>()
     val manager = AppWidgetManager.getInstance(this)
     widgetTypes.forEach { (provider,format) ->
-        manager.getAppWidgetIds(ComponentName(this, provider)).forEach { id ->
-            manager.updateAppWidget(id, widgetViews(prefs,id,format,now))
+        val ids=try { manager.getAppWidgetIds(ComponentName(this,provider)) } catch (_:RuntimeException) { return@forEach }
+        for(id in ids) {
+            live+=id
+            // A removed host or a bad bitmap must not block the other instances or alerts.
+            try {
+                val metrics=widgetSize(id,format)
+                val key=prefs.widgetSnapshot(id,format,metrics,resources.configuration.fontScale,now)
+                if(id !in requested && rendered[id]==key) continue
+                manager.updateAppWidget(id,widgetViews(prefs,id,format,now,size=metrics))
+                rendered[id]=key
+            } catch (_:RuntimeException) {
+                rendered.remove(id)
+                try { manager.updateAppWidget(id,emptyWidget(id)) } catch (_:RuntimeException) { /* host disconnected */ }
+            }
         }
     }
+    rendered.keys.retainAll(live)
 }

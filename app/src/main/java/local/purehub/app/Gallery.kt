@@ -13,6 +13,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -27,12 +28,13 @@ val WidgetFormat.caption get()=when(this) {
     WidgetFormat.Strip -> loc("Одна строка","Single row","Tek satır")
     WidgetFormat.Wide -> loc("До трёх строк с датами","Up to three rows with dates","Tarihli üç satıra kadar")
     WidgetFormat.Large -> loc("До пяти строк","Up to five rows","En fazla beş satır")
+    WidgetFormat.Quote -> loc("Цитата дня","Quote of the day","Günün sözü")
     WidgetFormat.Timer -> loc("Обратный таймер","Countdown","Geri sayım")
 }
 
 fun galleryExample(now:Instant):Prefs {
     val labels=listOf("alcohol","smoke","sugar","walk","coffee")
-    val rows=labels.mapIndexed { index,id -> Habit(id,true,now.epochSecond-listOf(90,58,14,7,3)[index]*DAY-11*3600,
+    val rows=labels.mapIndexed { index,id -> Habit(id,true,now.epochSecond-listOf(652,60,14,7,3)[index]*DAY-10*3600-18*60-2,
         style=when(id) {
             "smoke" -> CounterStyle(RingTone.Orange)
             "sugar" -> CounterStyle(RingTone.Pink)
@@ -43,21 +45,76 @@ fun galleryExample(now:Instant):Prefs {
     return Prefs(ready=true,habits=rows,countdown=Countdown(loc("До отпуска","Until the holidays","Tatile kalan"),now.epochSecond-50*DAY,now.epochSecond+21*DAY+7200,"UTC"))
 }
 
+internal fun Prefs.sampleRows(f:WidgetFormat)=active.take(when(f) {
+    WidgetFormat.Square,WidgetFormat.Wide -> 2
+    else -> f.slots
+}).map {it.id}
+
 @Composable
-fun WidgetGallery(prefs:Prefs,close:()->Unit) {
+fun WidgetGallery(prefs:Prefs,manage:()->Unit,close:()->Unit) {
     val context=LocalContext.current
     val manager=remember { AppWidgetManager.getInstance(context) }
     var placed by remember { mutableStateOf(emptyList<Pair<Int,WidgetFormat>>()) }
+    var editing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<WidgetFormat?>(null) }
     var help by remember { mutableStateOf(false) }
-    val time=remember { (context.applicationContext as HubApp).clock.instant() }
+    val time=remember { Instant.parse("2026-12-28T10:18:02Z") }
     val example=remember { galleryExample(time) }
     LifecycleResumeEffect(Unit) {
         placed=widgetTypes.flatMap { (type,f)->manager.getAppWidgetIds(ComponentName(context,type)).map { it to f } }
         onPauseOrDispose {}
     }
+    val galleryScroll=rememberScrollState()
+    if(editing!=null) {
+        Column(Modifier.fillMaxSize().padding(bottom=LocalDockOverlay.current)) {
+            WidgetEditor(prefs,-1,editing!!,configureHabits=manage,dismiss={editing=null}) { ids,look ->
+                if(runCatching {context.pinWidget(ids,look)}.getOrDefault(false)) editing=null else help=true
+            }
+        }
+    } else {
     TopBar(back=close)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=LocalDockOverlay.current+24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(galleryScroll).padding(bottom=LocalDockOverlay.current+24.dp)) {
         Heading(loc("Виджеты","Widgets","Widget’lar"))
+        Section(loc("Все дизайны · 9","All designs · 9","Tüm tasarımlar · 9"))
+        Text(loc("В примерах показаны условные данные. Нажми «Добавить», чтобы выбрать свои счётчики и оформление. Виджеты видны и при защите входа.","Previews use sample data. Tap Add to customise. Widgets remain visible with app lock.","Önizlemeler örnek veriler kullanır. Özelleştirmek için Ekle’ye dokun. Kilitliyken widget görünür."),
+            color=secondary,fontSize=14.sp,modifier=Modifier.padding(7.dp))
+        widgetTypes.values.forEach { f ->
+            key(f) {
+                Panel {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(f.caption,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                        Spacer(Modifier.height(9.dp))
+                        val look=remember { newLook(f) }
+                        val size=f.normalSize()
+                        val views=remember { context.widgetViews(example.configure(-1,example.sampleRows(f),look),
+                            -1,f,time,WidgetGlass.render(look,f.wide,size.width,size.height-if(look.showCaption) 20 else 0),size) }
+                        val width=when(f) {
+                            WidgetFormat.Tiny -> 84.dp
+                            WidgetFormat.Pair -> 184.dp
+                            WidgetFormat.Ring,WidgetFormat.Square -> 160.dp
+                            WidgetFormat.Large,WidgetFormat.Quote -> 280.dp
+                            else -> 338.dp
+                        }
+                        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
+                            listOf(Color(0xff153875),Color(0xff358b9c),Color(0xffb7d6c8))),
+                            RoundedCornerShape(17.dp)).padding(10.dp),contentAlignment=Alignment.Center) {
+                            AndroidView(factory={ c -> FrameLayout(c).apply { addView(views.apply(c,this)) } },
+                                modifier=Modifier.widthIn(max=width).fillMaxWidth().aspectRatio(f.ratio))
+                        }
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text(f.label.substringBefore(" ·"),Modifier.weight(1f),color=secondary,fontSize=16.sp)
+                            TextButton(modifier=Modifier.testTag("add-"+f.name),onClick={
+                                editing=f
+                            }) {
+                                Glyph(Mark.Plus,18.dp,accent)
+                                Spacer(Modifier.width(6.dp))
+                                Text(loc("Добавить","Add","Ekle"),fontSize=16.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
         if(placed.isNotEmpty()) {
             Section(loc("На рабочем столе","On the home screen","Ana ekranda"))
             Panel {
@@ -82,49 +139,8 @@ fun WidgetGallery(prefs:Prefs,close:()->Unit) {
                 }
             }
         }
-        Section(loc("Все дизайны · 8","All designs · 8","Tüm tasarımlar · 8"))
-        Text(loc("В примерах показаны условные данные. После добавления выбери свои счётчики и оформление.","Previews use sample data. Choose your own counters and style after adding a widget.","Önizlemeler örnek veriler kullanır. Widget ekleyince kendi sayaçlarını ve görünümü seç."),
-            color=secondary,fontSize=14.sp,modifier=Modifier.padding(7.dp))
-        widgetTypes.forEach { (type,f) ->
-            key(f) {
-                Panel {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(f.caption,fontSize=18.sp,fontWeight=FontWeight.Bold)
-                        Spacer(Modifier.height(9.dp))
-                        val look=remember { WidgetLook(format=f,frost=55) }
-                        val views=remember { context.widgetViews(example.configure(-1,example.active.map { it.id },look),
-                            -1,f,time,WidgetGlass.render(look,f.wide)) }
-                        val width=when(f) {
-                            WidgetFormat.Tiny -> 84.dp
-                            WidgetFormat.Pair -> 184.dp
-                            WidgetFormat.Ring,WidgetFormat.Square -> 160.dp
-                            WidgetFormat.Large -> 280.dp
-                            else -> 338.dp
-                        }
-                        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
-                            listOf(Color(0xff153875),Color(0xff358b9c),Color(0xffb7d6c8))),
-                            RoundedCornerShape(17.dp)).padding(10.dp),contentAlignment=Alignment.Center) {
-                            AndroidView(factory={ c -> FrameLayout(c).apply { addView(views.apply(c,this)) } },
-                                modifier=Modifier.widthIn(max=width).fillMaxWidth().aspectRatio(f.ratio))
-                        }
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            Text(f.label.substringBefore(" ·"),Modifier.weight(1f),color=secondary,fontSize=16.sp)
-                            TextButton(onClick={
-                                val ok=runCatching { manager.isRequestPinAppWidgetSupported &&
-                                    manager.requestPinAppWidget(ComponentName(context,type),null,null) }.getOrDefault(false)
-                                if(!ok) help=true
-                            }) {
-                                Glyph(Mark.Plus,18.dp,accent)
-                                Spacer(Modifier.width(6.dp))
-                                Text(loc("Добавить","Add","Ekle"),fontSize=16.sp)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
         TextButton(onClick={help=true}) { Text(loc("Как добавить вручную","How to add manually","Elle ekleme")) }
+    }
     }
     if(help) AlertDialog(onDismissRequest={help=false},title={Text(loc("Добавить виджет","Add widget","Widget ekle"))},
         text={Text(loc("Зажми пустое место на рабочем столе и выбери «Виджеты» → PureHUB. Перетащи нужный дизайн на экран. Здесь можно менять его настройки.","Touch and hold an empty spot on your home screen. Choose Widgets → PureHUB and drag a design onto the screen. You can edit it here.","Ana ekranda boş bir alana basılı tut. Widget’lar → PureHUB bölümünden tasarımı ekrana sürükle. Buradan düzenleyebilirsin."))},

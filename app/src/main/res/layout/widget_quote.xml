@@ -1,0 +1,26 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:id="@+id/glass_body" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/frost" android:scaleType="fitXY" android:src="@drawable/glass"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:contentDescription="@null"/>
+    <RelativeLayout android:id="@+id/row1"
+        android:gravity="center" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingHorizontal="20dp" android:paddingVertical="14dp">
+        <ImageView android:id="@+id/habit_icon1" android:layout_width="30dp" android:layout_height="30dp"
+            android:contentDescription="@null" android:importantForAccessibility="no" android:layout_marginBottom="10dp" android:layout_centerHorizontal="true"/>
+        <TextView android:id="@+id/quote_text" android:layout_below="@id/habit_icon1" android:layout_width="match_parent" android:layout_height="match_parent" android:breakStrategy="balanced"
+            android:textColor="#FFFFFF" android:gravity="center" android:text="@string/preview_quote" android:maxLines="6"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="21sp"
+            android:autoSizeStepGranularity="1dp"/>
+    </RelativeLayout>
+        <TextView android:id="@+id/overflow_rows" android:layout_width="match_parent" android:layout_height="24dp"
+            android:layout_gravity="bottom" android:gravity="center" android:textSize="13sp" android:visibility="gone"
+            android:maxLines="1" android:includeFontPadding="false"/>
+    </FrameLayout>
+    <TextView android:id="@+id/widget_label" android:layout_width="match_parent" android:layout_height="20dp"
+        android:layout_gravity="bottom" android:gravity="center" android:textColor="#FFFFFF" android:visibility="gone"
+        android:shadowColor="#B0000000" android:shadowRadius="3" android:shadowDy="1"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="13sp"
+        android:autoSizeStepGranularity="1dp" android:maxLines="1"/>
+</FrameLayout>

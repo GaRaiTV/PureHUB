@@ -11,7 +11,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open: (String)->Unit) {
+fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open: (String,Boolean)->Unit) {
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(p.unread) { if (p.unread) save { it.copy(unread=false) } }
     val fmt=remember { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm",appLocale) }
@@ -35,7 +35,7 @@ fun History(p: Prefs, save: Save, close: () -> Unit, settings: () -> Unit, open:
             contentPadding=PaddingValues(top=10.dp,bottom=LocalDockOverlay.current+10.dp)) {
             items(p.history) { n ->
                 val id=n.id?.takeIf { target -> if(target==TIMER_ID) p.countdown!=null else p.active.any { it.id==target } }
-                Panel(onClick=if(id!=null) ({open(id)}) else null) {
+                Panel(onClick=if(id!=null) ({open(id,!n.reminder)}) else null) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Glyph(if(n.reminder) Mark.Bell else when(n.id){null -> Mark.Sun; TIMER_ID -> Mark.Timer; else -> Mark.Cup},23.dp,accent)

@@ -36,6 +36,7 @@ private fun WidgetFormat.layout(single: Boolean) = when (this) {
     WidgetFormat.Large -> R.layout.widget_large
     WidgetFormat.Ring -> R.layout.widget_ring
     WidgetFormat.Timer -> R.layout.widget_timer
+    WidgetFormat.Quote -> R.layout.widget_quote
 }
 
 private fun RemoteViews.write(id: Int, value: String, look: WidgetLook, number: Boolean = false) {
@@ -132,53 +133,150 @@ private fun RemoteViews.timerContent(timer: Countdown?, now: Instant, look: Widg
 fun Context.widgetViews(prefs: Prefs, id: Int, wide: Boolean, now: Instant, preview: Bitmap? = null) =
     widgetViews(prefs,id,if(wide) WidgetFormat.Wide else WidgetFormat.Square,now,preview)
 
-fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instant,
-                        preview: Bitmap? = null): RemoteViews {
-    val rows=prefs.rows(id).take(format.slots)
-    val timer=format==WidgetFormat.Timer
-    if (rows.isEmpty() && !timer) {
-        val configure=Intent(this,MainActivity::class.java).setAction(CONFIGURE)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
-        return RemoteViews(packageName,R.layout.empty_widget).apply {
-            setOnClickPendingIntent(R.id.pick,PendingIntent.getActivity(this@widgetViews,id,configure,FLAGS))
-        }
+
+data class WidgetSize(val width:Int,val height:Int)
+internal fun WidgetFormat.normalSize():WidgetSize {
+    val width=when(this) {
+        WidgetFormat.Tiny -> 78
+        WidgetFormat.Square,WidgetFormat.Ring -> 163
+        WidgetFormat.Pair -> 168
+        WidgetFormat.Large,WidgetFormat.Quote -> 286
+        else -> 348
     }
-    val look=(prefs.looks[id] ?: WidgetLook()).copy(format=format)
+    return WidgetSize(width,(width/ratio).toInt())
+}
+
+internal fun Context.widgetSize(id:Int,f:WidgetFormat):WidgetSize {
+    val options=AppWidgetManager.getInstance(this).getAppWidgetOptions(id)
+    val landscape=resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val w=options.getInt(if(landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+    val h=options.getInt(if(landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+    return if(w>0 && h>0) WidgetSize(w,h) else f.normalSize()
+}
+
+internal fun WidgetFormat.defaultCaption(h:Habit?)=when(this) {
+    WidgetFormat.Square -> loc("Мой прогресс","My progress","İlerlemem")
+    WidgetFormat.Wide -> loc("Мои привычки","My habits","Alışkanlıklarım")
+    WidgetFormat.Large -> loc("Мой список","My list","Listem")
+    WidgetFormat.Timer -> loc("Событие","Event","Etkinlik")
+    WidgetFormat.Quote -> caption
+    else -> h?.settingName ?: "PureHUB"
+}
+
+internal fun Context.emptyWidget(id:Int):RemoteViews {
+    val configure=Intent(this,MainActivity::class.java).setAction(CONFIGURE)
+        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
+    return RemoteViews(packageName,R.layout.empty_widget).apply {
+        setOnClickPendingIntent(R.id.pick,PendingIntent.getActivity(this@emptyWidget,id,configure,FLAGS))
+    }
+}
+
+internal fun WidgetSize.capacity(f:WidgetFormat,scale:Float,count:Int,caption:Boolean):Int {
+    val room=height-if(caption) 20 else 0
+    val need=((if(f==WidgetFormat.Square) 31 else 28)*scale.coerceIn(1f,1.35f)).toInt()
+    return if(count*need<=room) count else ((room-24)/need).coerceAtLeast(1).coerceAtMost(count)
+}
+
+fun Context.widgetViews(prefs: Prefs, id: Int, format: WidgetFormat, now: Instant,
+                        preview: Bitmap? = null,size:WidgetSize=format.normalSize()): RemoteViews {
+    val selected=prefs.rows(id).take(format.slots)
+    val timer=format==WidgetFormat.Timer
+    if(selected.isEmpty() && !timer) return emptyWidget(id)
+    val look=(prefs.looks[id] ?: newLook(format)).copy(format=format)
+    val caption=look.showCaption && size.height>=62
+    val scale=resources.configuration.fontScale
+    val rows=selected.take(size.capacity(format,scale,selected.size,caption))
     val single=rows.size==1
+    val hidden=selected.size-rows.size
+    val footer=if(caption) 20 else 0
+    val height=(size.height-footer).coerceAtLeast(1)
+    fun px(dp:Int)=(resources.displayMetrics.density*dp+.5f).toInt()
     return RemoteViews(packageName,format.layout(single)).apply {
-        setImageViewBitmap(R.id.frost,preview ?: WidgetGlass.render(look,format.wide))
-        if (timer) {
+        fun show(view:Int,visible:Boolean)=setViewVisibility(view,if(visible) View.VISIBLE else View.GONE)
+        setViewPadding(R.id.glass_body,0,0,0,px(footer))
+        setImageViewBitmap(R.id.frost,preview ?: WidgetGlass.render(look,format.wide,size.width,height))
+        show(R.id.widget_label,caption)
+        if(caption) {
+            setTextViewText(R.id.widget_label,look.caption.ifBlank { format.defaultCaption(rows.firstOrNull()) })
+            if(preview==null) setOnClickPendingIntent(R.id.widget_label,openPage(if(timer) TIMER_ID else rows.first().id,
+                if(format==WidgetFormat.Quote) Extra.Motivation else null))
+        }
+        show(R.id.overflow_rows,hidden>0)
+        if(hidden>0) {
+            write(R.id.overflow_rows,"+$hidden",look)
+            if(preview==null) setOnClickPendingIntent(R.id.overflow_rows,openPage(rows.first().id,Extra.Counters))
+        }
+        if(format.slots>1) {
+            val pad=if(format==WidgetFormat.Square) 7 else 12
+            val stack=if(single && format!=WidgetFormat.Large) R.id.row1 else R.id.row_stack
+            setViewPadding(stack,px(pad),px(5),px(pad),px(if(hidden>0) 25 else 5))
+        }
+        if(timer) {
             timerContent(prefs.countdown,now,look)
-            if (preview==null) setOnClickPendingIntent(R.id.row1,openPage(TIMER_ID))
+            show(R.id.date1,look.showDate && height>=96)
+            if(preview==null) setOnClickPendingIntent(R.id.row1,openPage(TIMER_ID))
             return@apply
         }
-        if (format==WidgetFormat.Large || !single) {
-            // RemoteViews may be reapplied to a recycled layout with a different count.
-            for (i in 0 until format.slots) {
-                setViewVisibility(rowIds[i],if (i<rows.size) View.VISIBLE else View.GONE)
-            }
+        if(format==WidgetFormat.Large || !single) {
+            for(i in 0 until format.slots) show(rowIds[i],i<rows.size)
         }
         rows.forEachIndexed { i,h ->
-            if (format==WidgetFormat.Ring) {
+            if(format==WidgetFormat.Ring) {
                 val reading=h.reading(now)
                 setImageViewBitmap(R.id.progress_ring,ringImage(h,reading,look))
                 setContentDescription(R.id.row1,"${h.label}, ${reading.count} ${h.scale.unit(reading.count)}")
-                if (preview==null) setOnClickPendingIntent(R.id.row1,openPage(h.id))
+                if(preview==null) setOnClickPendingIntent(R.id.row1,openPage(h.id))
+                return@forEachIndexed
+            }
+            if(format!=WidgetFormat.Tiny) {
+                val icon=look.showIcon && size.width>=102 && (format!=WidgetFormat.Quote || height>=100)
+                show(icons[i],icon)
+                // Keep the anchor used by RelativeLayout even when the icon is hidden.
+                if(!icon && format in listOf(WidgetFormat.Wide,WidgetFormat.Large))
+                    setViewVisibility(icons[i],View.INVISIBLE)
+                if(icon) setImageViewBitmap(icons[i],h.artwork(look.text==WidgetInk.Graphite))
+            }
+            if(format==WidgetFormat.Quote) {
+                val phrase=h.notes()[h.quoteIndex(now)]
+                write(R.id.quote_text,phrase,look,true)
+                setContentDescription(R.id.row1,phrase)
+                if(preview==null) setOnClickPendingIntent(R.id.row1,openPage(h.id,Extra.Motivation))
                 return@forEachIndexed
             }
             val n=h.fullDays(now)
             val unit=unitDays(n)
             val separateUnit=format==WidgetFormat.Square && single
-            val date=format==WidgetFormat.Wide
-            if (format!=WidgetFormat.Tiny) {
-                setImageViewBitmap(icons[i],h.artwork(look.text==WidgetInk.Graphite))
-                write(names[i],h.label,look)
+            val tiny=format==WidgetFormat.Tiny
+            val date=format==WidgetFormat.Wide && look.showDate && size.width>=228 &&
+                (height-(if(hidden>0) 24 else 0))/rows.size>=33*scale.coerceAtMost(1.25f)
+            if(!tiny) {
+                val limit=when {
+                    format==WidgetFormat.Square && scale>1.2f -> 14
+                    size.width<=290 && format==WidgetFormat.Large -> 13
+                    size.width<305 && format in listOf(WidgetFormat.Wide,WidgetFormat.Strip) -> 14
+                    size.width<130 -> 13
+                    size.width<280 && format!=WidgetFormat.Square -> 17
+                    else -> 24
+                }
+                val name=if(h.label.length>limit) h.label.take(limit-1).trimEnd { it.isHighSurrogate() || it==' ' }+"…" else h.label
+                write(names[i],name,look)
             }
-            write(counts[i],if(separateUnit || format==WidgetFormat.Tiny) "$n" else "$n $unit",look,true)
-            if (separateUnit) write(R.id.detail,unit,look)
-            if (date) write(if(single) R.id.detail else dates[i],h.dateLabel,look)
+            write(counts[i],if(separateUnit || tiny) "$n" else "$n $unit",look,true)
+            if(separateUnit || tiny) {
+                show(R.id.detail,separateUnit || look.showDetail && height>=54 && size.width>=52)
+                write(R.id.detail,unit,look)
+            }
+            if(format==WidgetFormat.Wide) {
+                show(dates[i],date)
+                if(date) write(dates[i],h.dateLabel,look)
+            }
+            if(format==WidgetFormat.Strip) {
+                val goal=h.journal.target?.toLong()?.takeIf { it>n } ?: h.progress(now).total
+                show(R.id.ribbon,look.showDetail && height>=54)
+                setProgressBar(R.id.ribbon,100,progressPercent(n,goal),false)
+            }
             setContentDescription(rowIds[i],listOfNotNull(h.label,"$n $unit",h.dateLabel.takeIf { date }).joinToString(", "))
-            if (preview==null) setOnClickPendingIntent(rowIds[i],openPage(h.id))
+            if(preview==null) setOnClickPendingIntent(rowIds[i],openPage(h.id))
         }
     }
 }

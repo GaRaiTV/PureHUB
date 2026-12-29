@@ -87,18 +87,18 @@ object WidgetGlass {
         return Bitmap.createBitmap(data,w,h,Bitmap.Config.ARGB_8888)
     }
 
-    fun render(look: WidgetLook, wide: Boolean): Bitmap {
+    fun render(look: WidgetLook, wide: Boolean, widthDp:Int=if(wide) 320 else 154, heightDp:Int=0): Bitmap {
         val w=width(wide)
-        val h=look.format?.let { (w/it.ratio).roundToInt() } ?: height(wide)
+        val h=if(heightDp>0) (w*heightDp.toFloat()/widthDp.coerceAtLeast(1)).roundToInt().coerceIn(40,384) else look.format?.let { (w/it.ratio).roundToInt() } ?: height(wide)
         val alpha=look.frost.coerceIn(0,100)
         val photo=look.photo?.let {
             val bytes=Base64.decode(it,Base64.NO_WRAP)
             BitmapFactory.decodeByteArray(bytes,0,bytes.size)
-        }?.let { soften(it,(look.blur.coerceIn(0,100)*.36f).roundToInt()) }
+        }?.let { soften(it,if(look.glassTone==null) (look.blur.coerceIn(0,100)*.36f).roundToInt() else look.blur.coerceIn(0,25)) }
         val result=createBitmap(w,h)
         val canvas=Canvas(result)
         val rect=RectF(1f,1f,w-1f,h-1f)
-        val radius=min(w,h)*look.corners.coerceIn(0,100)/200f
+        val radius=if(look.glassTone==null) min(w,h)*look.corners.coerceIn(0,100)/200f else min(min(w,h)*.48f,w*look.corners.coerceIn(8,36)/widthDp.toFloat())
         val graphite=look.text==WidgetInk.Graphite
         val opacity=255*(100-look.transparency.coerceIn(0,100))/100
         if (opacity==0) return result
@@ -114,15 +114,27 @@ object WidgetGlass {
             }
             canvas.drawRoundRect(rect,radius,radius,paint)
         }
-        val a=if (photo==null) 105+alpha*137/100 else 88+alpha*95/100
-        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),
-            if(graphite) Color.argb(a,255,255,255) else Color.argb(a,48,51,59),
-            if(graphite) Color.argb(a+13,231,236,247) else Color.argb(a+13,18,21,28),Shader.TileMode.CLAMP)
+        val a=if(photo!=null) 42+alpha*149/100 else if(look.glassTone==null) 105+alpha*137/100 else 255
+        val (top,bottom)=when(look.glassTone) {
+            WidgetGlassTone.Colour -> if(graphite) 0xCCFFF5 to 0x90C6FF else 0x007982 to 0x092B79
+            WidgetGlassTone.Neutral -> if(graphite) 0xFFFFFF to 0xDEEAF4 else 0x354655 to 0x101A27
+            else -> if(graphite && look.glassTone==null) 0xFFFFFF to 0xE7ECF7 else 0x11131B to 0x030407
+        }
+        fun shade(rgb:Int,a:Int):Int {
+            val gray=if(graphite) 255 else 94
+            fun mix(ch:Int)=ch+(gray-ch)*alpha/340
+            return Color.argb(a.coerceIn(0,255),mix(Color.red(rgb)),mix(Color.green(rgb)),mix(Color.blue(rgb)))
+        }
+        paint.shader=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),shade(top,a),shade(bottom,a+13),Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect,radius,radius,paint)
+        val shine=look.shine.coerceIn(0,100)
+        paint.shader=LinearGradient(0f,0f,w*.07f,h*.52f,
+            Color.argb(shine*2,255,255,255),Color.TRANSPARENT,Shader.TileMode.CLAMP)
         canvas.drawRoundRect(rect,radius,radius,paint)
         paint.shader=null
         paint.style=Paint.Style.STROKE
         paint.strokeWidth=1.4f
-        paint.color=0x78ffffff
+        paint.color=Color.argb(120+shine,255,255,255)
         canvas.drawRoundRect(rect,radius,radius,paint)
         canvas.restoreToCount(layer)
         return result

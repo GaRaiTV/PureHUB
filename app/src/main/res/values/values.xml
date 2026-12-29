@@ -2,7 +2,7 @@
     <string name="app_name">PureHUB</string>
     <string name="wide">PureHUB 4×2</string>
     <string name="square">PureHUB 2×2</string>
-    <string name="pick">Выберите счётчики</string>
+    <string name="pick">Выбрать счётчик</string>
     <string name="wide_desc">До трёх счётчиков с датами начала</string>
     <string name="square_desc">До трёх счётчиков без дат</string>
     <style name="PureHUBTheme" parent="android:style/Theme.Material.Light.NoActionBar">
@@ -41,4 +41,7 @@
     <string name="ring_desc">Прогресс за выбранный период</string>
     <string name="timer">PureHUB · Таймер 4×2</string>
     <string name="timer_desc">Остаток времени и процент до финиша</string>
+    <string name="quote">PureHUB · Цитата дня 4×3</string>
+    <string name="quote_desc">Фраза дня для выбранной привычки</string>
+    <string name="preview_quote">Каждый день имеет значение.</string>
 </resources>

@@ -20,6 +20,11 @@ import java.time.*
 class StartupTest {
     @get:Rule val ui = createEmptyComposeRule()
 
+    private fun awardsPage() {
+        ui.onNodeWithText("Поддержка").performClick()
+        ui.onNodeWithText("Мои достижения").performScrollTo().performClick()
+    }
+
     @Test fun noPersonalDefaults() {
         val app = ApplicationProvider.getApplicationContext<HubApp>()
         val date = LocalDate.of(2030,1,1)
@@ -80,7 +85,7 @@ class StartupTest {
                 }
             }
             snap("650","01-home")
-            ui.onNodeWithText("Награды").performClick()
+            awardsPage()
             snap("Полученные награды","02-awards")
             ui.onNodeWithText("Настройки").performClick()
             ui.onNodeWithText("Тема").performClick()
@@ -260,7 +265,7 @@ class StartupTest {
             ui.onNodeWithText("Виджеты").performScrollTo().performClick()
             WidgetFormat.entries.forEach { ui.onNodeWithText(it.caption).assertExists() }
             snap("widget-gallery")
-            ui.onNodeWithText("Обратный таймер").performScrollTo()
+            ui.onNodeWithText("Цитата дня").performScrollTo()
             snap("widget-gallery-end")
             ui.onNodeWithContentDescription("Назад").performClick()
             ui.onNodeWithText("Политика конфиденциальности").performScrollTo()
@@ -375,10 +380,12 @@ class StartupTest {
             Assert.assertEquals(Scale.Days,stored().habits[1].scale)
             ui.onNodeWithContentDescription("Следующая фраза").performClick()
             snap("months")
-            ui.onNodeWithText("Таймер").performClick()
+            ui.onNodeWithText("Поддержка").performClick()
+            ui.onNodeWithText("Обратный отсчёт").performScrollTo().performClick()
             ui.onNodeWithText("До отпуска").assertIsDisplayed()
             ui.onNodeWithText("21").assertIsDisplayed()
             snap("timer")
+            ui.onNodeWithContentDescription("Назад").performClick()
             ui.onNodeWithContentDescription("История уведомлений").performClick()
             ui.onNodeWithText("Новая награда").assertIsDisplayed()
             ui.waitUntil(10000){ !stored().unread }
@@ -417,8 +424,9 @@ class StartupTest {
         runBlocking { app.store.updateData { p } }
         var ids=listOf<String>()
         ActivityScenario.launch(MainActivity::class.java).use { screen ->
-            ui.waitUntil(10000){ ui.onAllNodesWithText("Таймер").fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText("Таймер").performClick()
+            ui.waitUntil(10000){ ui.onAllNodesWithText("Поддержка").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Поддержка").performClick()
+            ui.onNodeWithText("Обратный отсчёт").performScrollTo().performClick()
             ui.onNode(hasSetTextAction()).performTextInput("До поездки")
             ui.onNode(hasScrollAction().and(hasAnyDescendant(hasText("Создать таймер")))).performTouchInput { swipeUp() }
             ui.onNodeWithText("Создать таймер").performScrollTo().performClick()
@@ -523,7 +531,7 @@ class StartupTest {
 
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun allEightWidgetLayouts() {
+    fun allNineWidgetLayouts() {
         val app=ApplicationProvider.getApplicationContext<HubApp>()
         val t=Instant.parse("2026-09-18T15:30:00Z")
         val timer=Countdown("До отпуска",t.epochSecond-52*DAY,t.epochSecond+21*DAY+7200,"UTC")
@@ -546,6 +554,12 @@ class StartupTest {
                 else -> 960
             }
             render("format-"+f.name,view,width,(width/f.ratio).toInt())
+            if(f==WidgetFormat.Quote) {
+                val text=view.findViewById<android.widget.TextView>(R.id.quote_text).text.toString()
+                Assert.assertTrue(text in data.active.first().notes())
+                Assert.assertTrue(view.findViewById<android.view.View>(R.id.row1).hasOnClickListeners())
+                continue
+            }
             if (f==WidgetFormat.Ring) {
                 Assert.assertEquals("Без алкоголя, 650 дней",view.contentDescription)
                 Assert.assertTrue(view.hasOnClickListeners())
@@ -599,13 +613,13 @@ class StartupTest {
                     }
                 }
             }
-            ui.onNodeWithContentDescription("Мятный").performClick()
+            ui.onNodeWithContentDescription("Мятный").performScrollTo().performClick()
             fun adjust(name:String,percent:Int) {
                 ui.onNodeWithContentDescription(name).performScrollTo().performSemanticsAction(
                     androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(percent.toFloat()) }
             }
-            adjust("Скругление углов",55)
-            adjust("Прозрачность фона",15)
+            adjust("Скругление углов",32)
+            adjust("Непрозрачность",85)
             adjust("Размер цифр",120)
             ui.waitForIdle()
             screen.onActivity {
@@ -613,8 +627,8 @@ class StartupTest {
                 render("widget-timer-settings",v,v.width,v.height)
             }
             ui.onNodeWithText("Сохранить").performClick()
-            Assert.assertEquals(WidgetLook(format=WidgetFormat.Timer,text=WidgetInk.Mint,number=120,
-                transparency=15,corners=55),saved!!.looks.getValue(9))
+            Assert.assertEquals(newLook(WidgetFormat.Timer).copy(text=WidgetInk.Mint,number=120,
+                transparency=15,corners=32),saved!!.looks.getValue(9))
             Assert.assertTrue(saved!!.rows(9).isEmpty())
             val gone=WidgetGlass.render(WidgetLook(transparency=100),true)
             Assert.assertEquals(0,android.graphics.Color.alpha(gone.getPixel(100,90)))
@@ -670,6 +684,7 @@ class StartupTest {
                     R.id.date1,R.id.date2,R.id.date3)) {
                     val text=view.findViewById<android.widget.TextView>(id) ?: continue
                     val layout=text.layout
+                    if(text.visibility!=android.view.View.VISIBLE) continue
                     if(layout==null || layout.lineCount!=1 || layout.getLineEnd(0)!=text.text.length ||
                         layout.height>text.height+1 || layout.getLineWidth(0)>text.width+1) {
                         failures+="$f · ${text.text} (${text.width} × ${text.height}, ${layout?.getLineWidth(0)} × ${layout?.height})"
@@ -798,7 +813,7 @@ class StartupTest {
             waitFor("Цель достигнута!")
             tap("Продолжить")
             ui.waitUntil(7000) { habit().journal.seen }
-            tap("Награды")
+            awardsPage()
             ui.onNodeWithText("Цель достигнута!").assertDoesNotExist()
             ui.onNodeWithText("Цель достигнута").assertDoesNotExist()
             ui.onNodeWithText("Предстоящие награды").assertExists()
@@ -1115,7 +1130,7 @@ class StartupTest {
             Assert.assertTrue(look().frost in 15..35 && look().shine>70 && !look().reducedEffects)
             ui.onNodeWithText("Главная").performClick()
             snapshot(screen,"glass-dark")
-            ui.onNodeWithText("Награды").performClick()
+            awardsPage()
             snapshot(screen,"glass-awards")
             ui.onNodeWithText("Настройки").performClick()
             snapshot(screen,"glass-settings")
@@ -1246,7 +1261,7 @@ class StartupTest {
             ui.onNodeWithText("Тонкое").performScrollTo().performClick()
             snapshot(screen,"eleven-style")
             Assert.assertEquals(dock,ui.onNodeWithText("Главная").fetchSemanticsNode().boundsInRoot)
-            tap("Награды")
+            tap("Поддержка")
             tap("Продолжить правку")
             ui.onNodeWithText("Личная цель").performScrollTo().performClick()
             tap("100")
@@ -1304,10 +1319,11 @@ class StartupTest {
             Assert.assertNotNull(data().active[1].journal.saving)
             ui.onNodeWithText("Мне трудно").performScrollTo().performClick()
             tap("Подышать · 5 минут")
+            tap("Завершить")
             ui.onNodeWithText("Мне стало легче").assertExists()
             tap("Мне стало легче")
             Assert.assertTrue(data().active[1].journal.runs.isEmpty())
-            tap("Награды")
+            ui.onNodeWithText("Мои достижения").performScrollTo().performClick()
             ui.onNodeWithText("Предстоящие награды").assertExists()
             ui.onNodeWithText("Личная цель").assertDoesNotExist()
             ui.onNodeWithText("Статистика").assertDoesNotExist()
@@ -1337,7 +1353,7 @@ class StartupTest {
             ui.onNodeWithContentDescription("26 декабря 2026, Успешный день, Хорошо").performClick()
             ui.onNodeWithContentDescription("Хорошо").assertIsSelected()
             ui.onNode(hasSetTextAction()).performTextInput("Прогулка")
-            tap("Таймер")
+            tap("Поддержка")
             tap("Не сохранять")
             Assert.assertTrue(habit().journal.notes.isEmpty())
             tap("Календарь")
@@ -1385,7 +1401,7 @@ class StartupTest {
             snapshot(screen,"twelve-calendar")
             tap("Статистика")
             icon("alcohol-Sprout")
-            tap("Награды")
+            awardsPage()
             icon("alcohol-Sprout")
             tap("Без алкоголя")
             tap("Без сигарет")
@@ -1495,7 +1511,7 @@ class StartupTest {
             tap("Экономия за всё время")
             ui.onNodeWithText("Прежние траты в день").assertExists()
             tap("Отмена")
-            ui.onNode(hasText("Календарь").and(hasAnySibling(hasText("Награды")))).performClick()
+            ui.onNode(hasText("Календарь").and(hasAnySibling(hasText("Поддержка")))).performClick()
             ui.onNodeWithText("Успешные дни за всё время").assertIsDisplayed()
             tap("Без сигарет")
             tap("Без сладкого")
@@ -1598,4 +1614,242 @@ class StartupTest {
             app.session.revoke()
         }
     }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenCatalogue() {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T10:18:02Z")
+        val old=language
+        try {
+        for(lang in Language.entries) {
+        language=lang
+        val sample=galleryExample(now)
+        for(f in WidgetFormat.entries) {
+            val look=newLook(f)
+            val data=sample.configure(14,sample.sampleRows(f),look)
+            val size=f.normalSize()
+            val v=app.widgetViews(data,14,f,now).apply(app,android.widget.FrameLayout(app))
+            render((if(lang==Language.RU) "catalog-" else "catalog-"+lang.code+"-")+f.name,v,size.width*3,size.height*3)
+            Assert.assertEquals(look.showCaption,v.findViewById<android.view.View>(R.id.widget_label).isShown ||
+                v.findViewById<android.view.View>(R.id.widget_label).visibility==android.view.View.VISIBLE)
+        }
+        }
+        } finally { language=old }
+    }
+
+    private fun setupFourteen():HubApp {
+        val app=ApplicationProvider.getApplicationContext<HubApp>()
+        val now=Instant.parse("2026-12-28T10:18:02Z")
+        app.clock=Clock.fixed(now,ZoneOffset.UTC)
+        val sample=galleryExample(now)
+        val state=starterPrefs().copy(ready=true,selected="smoke",habits=sample.habits.take(3),
+            countdown=sample.countdown).editHabit("smoke") { it.copy(journal=Journal(target=90)) }
+        runBlocking { app.store.updateData { state } }
+        return app
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenHubJournalAndPractice() {
+        val app=setupFourteen()
+        fun smoke()=runBlocking { app.store.data.first().active[1] }
+        val previous=smoke()
+        fun tap(s:String) { ui.onNodeWithText(s).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            snapshot(screen,"fourteen-home")
+            ui.onNodeWithText("Мне трудно").performScrollTo().performClick()
+            ui.onNodeWithText("Переждать тягу").assertIsDisplayed()
+            ui.onNodeWithText("Без сигарет").assertExists()
+            snapshot(screen,"fourteen-support")
+            tap("Переждать тягу")
+            tap("3")
+            tap("Начать · 3 мин")
+            tap("Пауза")
+            tap("Продолжить")
+            tap("Завершить")
+            tap("Сделать запись")
+            ui.onNodeWithContentDescription("Хорошо").performClick()
+            ui.onNode(hasSetTextAction()).performTextInput("Помогла прогулка")
+            tap("Сохранить")
+            ui.waitUntil(7000) { smoke().journal.notes["2026-12-28"]=="Помогла прогулка" }
+            Assert.assertEquals(previous.epoch,smoke().epoch)
+            Assert.assertTrue(smoke().journal.runs.isEmpty())
+            Assert.assertEquals(Mood.Good,smoke().journal.moods["2026-12-28"])
+            tap("Дневник")
+            ui.onNodeWithText("Помогла прогулка").assertExists()
+            tap("Отмена")
+            tap("Подышать · 5 минут")
+            snapshot(screen,"fourteen-breath")
+            tap("Завершить")
+            tap("Мне стало легче")
+            tap("Мой прогресс")
+            tap("Открыть статистику")
+            ui.onNodeWithText("100%").assertExists()
+        }
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenReasonsAndLetter() {
+        val app=setupFourteen()
+        fun personal()=runBlocking { app.store.data.first().active[1].support }
+        fun tap(s:String) { ui.onNodeWithText(s).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            tap("Поддержка")
+            tap("Мои причины")
+            tap("Добавить причину")
+            ui.onNode(hasSetTextAction()).performTextInput("Свобода выбора")
+            tap("Добавить причину")
+            ui.onAllNodes(hasSetTextAction()).onLast().performTextInput("Больше времени")
+            ui.onNodeWithContentDescription("Выше 2").performClick()
+            snapshot(screen,"fourteen-reasons")
+            tap("Сохранить")
+            ui.waitUntil(7000) { personal().reasons.size==2 }
+            Assert.assertEquals("Больше времени",personal().reasons.first())
+            tap("Письмо себе")
+            ui.onNode(hasSetTextAction()).performTextInput("Вспомни, как ты начал.")
+            tap("Главная")
+            tap("Сохранить и выйти")
+            awaitText("Дни")
+            ui.waitUntil(7000) { personal().letter.isNotBlank() }
+            tap("Поддержка")
+            tap("Письмо себе")
+            ui.onNodeWithText("Вспомни, как ты начал.").assertExists()
+            tap("Изменить")
+            ui.onNode(hasSetTextAction()).performTextReplacement("Черновик")
+            tap("Отмена")
+            Assert.assertEquals("Вспомни, как ты начал.",personal().letter)
+            tap("Без сигарет")
+            tap("Без алкоголя")
+            ui.waitUntil(7000) { runBlocking { app.store.data.first().selected }=="alcohol" }
+            tap("Письмо себе")
+            ui.onNodeWithText("Вспомни, как ты начал.").assertDoesNotExist()
+        }
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenYearGalleryAndConstructor() {
+        setupFourteen()
+        fun tap(s:String) { ui.onNodeWithText(s).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            awaitText("Дни")
+            tap("Календарь")
+            tap("Год")
+            snapshot(screen,"fourteen-year")
+            ui.onNodeWithText("Ноя",substring=true).performClick()
+            ui.onNodeWithText("Ноябрь 2026").assertExists()
+            tap("Сегодня")
+            snapshot(screen,"fourteen-calendar")
+            tap("Настройки")
+            tap("Виджеты")
+            snapshot(screen,"fourteen-gallery")
+            ui.onAllNodesWithText("Добавить").assertCountEquals(9)
+            ui.onNodeWithTag("add-Square").performScrollTo()
+            ui.onNode(hasScrollAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f,350f) }
+            ui.onNodeWithTag("add-Square").performClick()
+            ui.onNodeWithText("Привычки · 3 из 3").assertExists()
+            snapshot(screen,"fourteen-setup")
+            ui.onNodeWithText("Подпись под стеклом").performScrollTo().performClick()
+            ui.onNodeWithText("Сбросить").performScrollTo().performClick()
+            ui.onNodeWithText("Отмена").performClick()
+            ui.onNodeWithText("Все дизайны · 9").assertExists()
+        }
+    }
+
+    @Test fun fourteenOpenOldEventAndNewNotificationActions() {
+        val app=setupFourteen()
+        fun open(id:String,dest:Extra?,title:String) {
+            val intent=org.robolectric.Shadows.shadowOf(app.openPage(id,dest)).savedIntent
+            ActivityScenario.launch<MainActivity>(intent).use {
+                awaitText(title)
+                ui.onNodeWithText(title).assertExists()
+            }
+        }
+        open(TIMER_ID,null,"До отпуска")
+        open("alcohol",Extra.Achievements,"Полученные награды")
+        open("smoke",Extra.Motivation,"Следующая")
+        open("not-a-habit",Extra.Motivation,"Счётчик недоступен")
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenOverflowAndCaption() {
+        val app=setupFourteen()
+        val now=app.clock.instant()
+        val sample=galleryExample(now)
+        val f=WidgetFormat.Large
+        val p=sample.configure(42,sample.sampleRows(f),newLook(f).copy(showCaption=true,caption="Мой путь"))
+        fun views(w:Int,h:Int)=app.widgetViews(p,42,f,now,size=WidgetSize(w,h))
+        val row=views(250,110).apply(app,android.widget.FrameLayout(app))
+        Assert.assertEquals("Мой путь",row.findViewById<android.widget.TextView>(R.id.widget_label).text.toString())
+        val overflow=row.findViewById<android.widget.TextView>(R.id.overflow_rows)
+        Assert.assertTrue(overflow.text.startsWith("+") && overflow.hasOnClickListeners())
+        render("fourteen-compact",row,750,330)
+        views(300,230).reapply(app,row)
+        Assert.assertEquals(android.view.View.GONE,overflow.visibility)
+        Assert.assertEquals(android.view.View.VISIBLE,row.findViewById<android.view.View>(R.id.row5).visibility)
+        val cleared=p.copy(habits=emptyList())
+        Assert.assertNotNull(app.widgetViews(cleared,42,f,now).apply(app,android.widget.FrameLayout(app)).findViewById<android.view.View>(R.id.pick))
+    }
+
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenWidgetsAtBootAndAfterDeletion() {
+        val app=setupFourteen()
+        val manager=android.appwidget.AppWidgetManager.getInstance(app)
+        val host=org.robolectric.Shadows.shadowOf(manager)
+        val a=host.createWidget(Wide::class.java,R.layout.empty_widget)
+        val b=host.createWidget(Wide::class.java,R.layout.empty_widget)
+        val q=host.createWidget(QuoteWidget::class.java,R.layout.empty_widget)
+        val settings=newLook(WidgetFormat.Wide)
+        val state=runBlocking {
+            app.sync { it.configure(a,listOf("alcohol"),settings.copy(caption="A"))
+                .configure(b,listOf("smoke","sugar"),settings.copy(caption="B"))
+                .configure(q,listOf("smoke"),newLook(WidgetFormat.Quote)) }
+            app.store.data.first()
+        }
+        fun label(id:Int,view:Int=R.id.widget_label)=host.getViewFor(id).findViewById<android.widget.TextView>(view).text.toString()
+        Assert.assertEquals("A",label(a))
+        Assert.assertEquals("B",label(b))
+        Assert.assertEquals("Без сигарет",label(b,R.id.name1))
+        Assert.assertTrue(label(q,R.id.quote_text) in state.active[1].notes())
+        listOf(android.content.Intent.ACTION_BOOT_COMPLETED,android.content.Intent.ACTION_TIMEZONE_CHANGED,
+            android.content.Intent.ACTION_DATE_CHANGED).forEach { action ->
+            Wake().onReceive(app,android.content.Intent(action))
+        }
+        runBlocking { Assert.assertTrue(app.sync()) }
+        Assert.assertEquals(state.widgets,runBlocking { app.store.data.first() }.widgets)
+        val first=app.rendered[b]
+        runBlocking { app.sync { p -> p.editHabit("smoke") { it.copy(support=PersonalSupport(letter="Текст")) } } }
+        Assert.assertSame(first,app.rendered[b])
+        Assert.assertFalse(label(q,R.id.quote_text).contains("Текст"))
+        Wide().onDeleted(app,intArrayOf(a))
+        ui.waitUntil(5000) { runBlocking { a !in app.store.data.first().looks } }
+        Assert.assertEquals("B",label(b))
+        Assert.assertEquals(state.looks[b],runBlocking { app.store.data.first() }.looks[b])
+    }
+
+    @Test @Config(qualifiers="ru-rRU-w320dp-h640dp-xxhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun fourteenNarrowSupportAndReducedMotion() {
+        val app=setupFourteen()
+        runBlocking { app.store.updateData { p -> p.copy(theme=ThemeMode.Amoled,
+            appearance=p.appearance.copy(reducedEffects=true)) } }
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { screen ->
+                awaitText("Дни")
+                ui.onNodeWithText("Поддержка").performClick()
+                ui.onNodeWithText("Подышать · 5 минут").assertIsDisplayed()
+                ui.onNodeWithText("Переждать тягу").assertIsDisplayed()
+                snapshot(screen,"fourteen-narrow")
+                ui.onNodeWithText("Подышать · 5 минут").performClick()
+                ui.onNodeWithText("Пауза").performScrollTo().performClick()
+                screen.recreate()
+                awaitText("Продолжить")
+                ui.onNodeWithText("Продолжить").performScrollTo().performClick()
+                ui.onNodeWithText("Пауза").assertExists()
+            }
+        } finally { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
+    }
+
 }

@@ -2,6 +2,10 @@
 
 PureHUB çevrimdışı çalışan kişisel bir alışkanlık günlüğüdür. Hesap, reklam, analiz veya internet izni yoktur. Kayıtların geliştiriciye gönderilmez.
 
+## Kişisel destek
+
+Nedenler ve kendine yazdığın mektup her alışkanlık için cihazında saklanır. Destek bölümünde bunları değiştirebilir veya silebilirsin. Günlük ve takvim aynı kaydı kullanır. Bu metinler widget’larda, bildirimlerde veya paylaşım kartlarında görünmez. Elle alınan ve günlük yedeklere şifrelenmemiş JSON olarak eklenir. Uygulamadaki bir kaydı silmek eski yedekleri değiştirmez. Uygulama kilitliyken de widget ve başlığı görünür.
+
 ## Cihazında
 
 Alışkanlıklar, adlar, birimler, tarihler, saat dilimleri, hedefler, seriler, sıfırlama nedenleri ve yorumlar, notlar, ruh hali kayıtları, harcamalar, para birimi, zamanlayıcı ve ayarların uygulamanın özel alanında tutulur. PureHUB yalnızca kendi gönderdiği son 100 bildirimi saklar. Bunları bildirim geçmişinden temizleyebilirsin. Başka uygulamaların bildirimlerini okumaz. Widget fotoğrafı özgün üst verileri olmadan kırpılıp küçültülerek kaydedilir.

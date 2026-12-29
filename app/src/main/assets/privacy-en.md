@@ -2,6 +2,10 @@
 
 PureHUB is an offline habit journal with no account, ads, analytics or internet permission. Your entries are not sent to the developer.
 
+## Personal support
+
+Reasons and letters are stored locally per habit. Edit or delete them in Support. Journal entries are shared with the calendar. This text is excluded from widgets, alerts and sharing cards. Manual and daily backups contain these entries as unencrypted JSON. Deleting them in the app does not erase existing copies. Widgets and their captions remain visible even when PureHUB is locked.
+
 ## On your device
 
 The app stores habits, names, units, dates, time zones, goals, streaks, reset reasons and comments, calendar notes, mood entries, spending, currency, the countdown and your settings in private app storage. It keeps up to 100 of its own notifications. Clear these in notification history. PureHUB cannot read other apps’ notifications. Widget photos are saved as small cropped copies without original metadata.

@@ -1,5 +1,5 @@
 <resources>
-  <string name="pick">Choose counters</string>
+  <string name="pick">Choose a counter</string>
   <string name="wide_desc">Up to three counters with start dates</string>
   <string name="square_desc">Up to three counters without dates</string>
   <string name="preview_alcohol">Alcohol-free</string>
@@ -35,4 +35,7 @@
   <string name="square">PureHUB 2×2</string>
   <string name="preview_number">58</string>
   <string name="preview_percent">71%</string>
+    <string name="quote">PureHUB · Daily quote 4×3</string>
+    <string name="quote_desc">A daily phrase for your habit</string>
+    <string name="preview_quote">Every day matters.</string>
 </resources>

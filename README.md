@@ -1,10 +1,10 @@
-# PureHUB 1.0.9 · 13
+# PureHUB 1.1.0 · 14
 
 **Исходный код · Source only** — Android 8+
 
-Двенадцать оттенков стекла подбирают прозрачность, блики и размытие. Удержание кольца открывает редактор. Расчёт экономии и прогноз переехали в статистику. Добавлены уровни виброотклика и доступ после разблокировки до блокировки телефона или завершения процесса.
+Награды и таймер переехали в «Поддержку». Добавлены дыхательные упражнения, таймер отвлечения, личные причины и письмо себе. Появились годовой календарь и девять вариантов виджетов с предпросмотром. Копии PureHUB/9 включают причины и письмо.
 
-Twelve glass presets coordinate transparency, reflections and blur. Hold the ring to edit a counter. Savings and forecasts moved to Statistics. Choose haptic intensity. Once unlocked, the app stays open until the phone locks or the process ends.
+Achievements and the countdown moved to Support alongside breathing exercises, a distraction timer, personal reasons and a letter to yourself. Explore a full year in the calendar and preview nine widget layouts. PureHUB/9 backups include reasons and letters.
 
 [Изменения · Changelog](CHANGELOG.md) · [Руководство · Guide (RU)](GUIDE.ru.md) · [Скачать приложение · Downloads](https://github.com/GaRaiTV/PureHUB/releases)
 

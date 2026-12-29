@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Build
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import androidx.activity.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,13 +22,14 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class Extra { Counters, Gallery, About, Support, Share, Restart, Note }
+enum class Extra { Counters, Gallery, About, Support, Share, Restart, Note, Help, Achievements, Event, Reasons, Letter, Motivation, Progress, Practice }
 
 class MainActivity : ComponentActivity() {
     val guard=AppGuard(this)
     private val model by viewModels<HubModel>()
     private val app get() = application as HubApp
     private var launch by mutableIntStateOf(0)
+    private var initialRoute:String?=null
     private var initialHabit by mutableStateOf<String?>(null)
 
     override fun attachBaseContext(base: Context) {
@@ -38,7 +40,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         guard.start()
-        if (savedInstanceState == null) initialHabit = intent.getStringExtra(HABIT)
+        initialHabit=if(savedInstanceState==null) intent.getStringExtra(HABIT) else savedInstanceState.getString(HABIT)
+        initialRoute=if(savedInstanceState==null) intent.getStringExtra(ROUTE) else savedInstanceState.getString(ROUTE)
         val configuring = intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE || intent.action == CONFIGURE
         val widgetId = if (configuring) intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0) else 0
         if (configuring) {
@@ -87,10 +90,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState:Bundle) {
+        super.onSaveInstanceState(outState)
+        if(initialHabit!=null) {
+            outState.putString(HABIT,initialHabit)
+            outState.putString(ROUTE,initialRoute)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         initialHabit = intent.getStringExtra(HABIT)
+        initialRoute=intent.getStringExtra(ROUTE)
         launch++
     }
 
@@ -112,7 +124,11 @@ class MainActivity : ComponentActivity() {
         var extra by rememberSaveable { mutableStateOf<Extra?>(null) }
         var statsId by rememberSaveable { mutableStateOf("") }
         val details=prefs.active.find { it.id==statsId }
-        val more:(Extra,String)->Unit={ destination,id -> statsId=id;extra=destination }
+        var statsRequest by rememberSaveable { mutableStateOf(false) }
+        var unavailable by rememberSaveable { mutableStateOf(false) }
+        val supportScroll=rememberScrollState()
+        val scope=rememberCoroutineScope()
+        var practice by model.practice
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var bell by rememberSaveable { mutableStateOf(false) }
         var inbox by rememberSaveable { mutableStateOf(false) }
@@ -121,24 +137,72 @@ class MainActivity : ComponentActivity() {
         var day by rememberSaveable { mutableLongStateOf(0) }
         val screens=rememberSaveableStateHolder()
         var personalize by rememberSaveable { mutableStateOf(false) }
+        var fromGallery by rememberSaveable { mutableStateOf(false) }
         var manage by rememberSaveable { mutableStateOf(false) }
         val widgetDraft = rememberSaveableStateHolder()
         val save = model.save
         val openEditor: (String, Boolean) -> Unit = { id, on -> enable = on; editor = id }
         val select: (String) -> Unit = { id -> save { it.choose(id) } }
+        val more:(Extra,String)->Unit={ destination,id ->
+            statsId=id
+            when(destination) {
+                Extra.Help -> {
+                    select(id)
+                    tab=Tab.Support
+                    extra=null
+                    scope.launch { supportScroll.scrollTo(0) }
+                }
+                Extra.Note -> prefs.active.find { it.id==id }?.let {
+                    day=it.at(app.clock.instant().epochSecond).toLocalDate().toEpochDay()
+                    extra=Extra.Note
+                }
+                else -> extra=destination
+            }
+        }
+        LaunchedEffect(extra,details?.id) {
+            if(extra==Extra.Practice && practice==null) extra=null
+            if(extra in listOf(Extra.Letter,Extra.Reasons,Extra.Motivation,Extra.Progress,Extra.Note,Extra.Share,Extra.Restart) &&
+                details==null && prefs.ready) {
+                extra=null
+                unavailable=true
+            }
+        }
         val target = initialHabit
         val visiblePrefs = if (target != null && prefs.active.any { it.id == target }) prefs.choose(target) else prefs
         LaunchedEffect(target, prefs.selected, prefs.ready) {
-            if (target == TIMER_ID) { tab=Tab.Timer; initialHabit=null }
-            else if (target != null && prefs.ready) {
-                if (visiblePrefs.selected != prefs.selected) select(target) else initialHabit = null
+            if(target==TIMER_ID) { tab=Tab.Support;extra=Extra.Event;initialHabit=null }
+            else if(target!=null && prefs.ready) {
+                if(prefs.active.none { it.id==target }) {
+                    unavailable=true
+                    initialHabit=null
+                } else {
+                    val route=when(initialRoute) {
+                        Extra.Achievements.name -> Extra.Achievements
+                        Extra.Motivation.name -> Extra.Motivation
+                        Extra.Counters.name -> Extra.Counters
+                        else -> null
+                    }
+                    if(route!=null) {
+                        tab=if(route==Extra.Counters) Tab.Settings else Tab.Support
+                        more(route,target)
+                    }
+                    if(visiblePrefs.selected!=prefs.selected) select(target) else initialHabit=null
+                }
             }
+        }
+        if(unavailable) AlertDialog(onDismissRequest={unavailable=false},
+            title={Text(loc("Счётчик недоступен","Counter unavailable","Sayaç kullanılamıyor"))},
+            text={Text(loc("Он был скрыт или удалён.","It was hidden or removed.","Gizlendi veya silindi."))},
+            confirmButton={TextButton(onClick={unavailable=false}) { Text("OK") }})
+        fun up() {
+            extra=if(extra==Extra.Share && tab==Tab.Support) Extra.Achievements else null
         }
         BackHandler(extra!=null || editor != null || bell || inbox || tab != Tab.Home || manage || personalize) {
             when {
                 editor != null -> editor = null
                 bell -> bell=false
-                extra!=null -> extra=null
+                fromGallery -> fromGallery=false
+                extra!=null -> up()
                 inbox -> inbox = false
                 personalize -> personalize = false
                 manage -> manage = false
@@ -153,6 +217,7 @@ class MainActivity : ComponentActivity() {
             bell=false
             inbox=false
             personalize=false
+            fromGallery=false
             tab=next
         }
         val screen:@Composable ColumnScope.()->Unit = {
@@ -171,25 +236,61 @@ class MainActivity : ComponentActivity() {
                         }.copy(ready = true)
                     }) {
                         editor = null
-                        if (adding && !manage) { extra=null;tab=Tab.Home }
+                        if (adding && !manage && !fromGallery && extra==Extra.Counters) { extra=null;tab=Tab.Home }
                     }
                 }
                 bell -> NotificationCenter(prefs,save) { bell=false }
+                extra==Extra.Achievements && visiblePrefs.active.isNotEmpty() -> {
+                    TopBar(back={up()})
+                    screens.SaveableStateProvider("awards-"+visiblePrefs.selected) {
+                        Awards(visiblePrefs,app.clock,select,more)
+                    }
+                }
+                extra==Extra.Event -> {
+                    TopBar(back={exit.leave { up() }})
+                    TimerScreen(prefs.countdown,app.clock,save,timerScroll) { up() }
+                }
+                extra==Extra.Practice && practice!=null -> {
+                    val original=prefs.active.find { it.id==practice?.habitId }
+                    PracticePage(practice!!,original,{ practice=it },{up()}) { note ->
+                        practice=null
+                        up()
+                        if(note && original!=null) {
+                            select(original.id)
+                            more(Extra.Note,original.id)
+                        }
+                    }
+                }
+                (extra==Extra.Letter || extra==Extra.Reasons) && details!=null ->
+                    PersonalPage(details,extra==Extra.Letter,save) { up() }
+                (extra==Extra.Motivation || extra==Extra.Progress) && details!=null ->
+                    SupportDetails(details,extra==Extra.Motivation,app.clock,{up()}) {
+                        select(details.id)
+                        statsRequest=true
+                        navigate(Tab.Calendar)
+                    }
                 extra==Extra.About -> { TopBar(back={extra=null}); About() }
                 extra==Extra.Support -> SupportScreen { extra=null }
                 extra==Extra.Counters -> screens.SaveableStateProvider("manager") {
                     CounterManager(prefs,save,openEditor) { extra=null }
                 }
-                extra==Extra.Gallery -> WidgetGallery(prefs) { extra=null }
-                extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { extra=null }
+                extra==Extra.Gallery && fromGallery -> {
+                    CounterManager(prefs,save,openEditor) {fromGallery=false}
+                }
+                extra==Extra.Gallery -> screens.SaveableStateProvider("gallery") {
+                    WidgetGallery(prefs,manage={fromGallery=true}) { extra=null }
+                }
+                extra==Extra.Share && details!=null -> ShareResult(details,app.clock) { up() }
                 extra==Extra.Note && details!=null -> NotePage(details,LocalDate.ofEpochDay(day),app.clock,save) { extra=null }
                 extra==Extra.Restart && details!=null -> RestartEditor(details,app.clock,{extra=null}) { instant,reason,comment ->
                     app.commit({ p -> p.editHabit(details.id) {
                         if (it.epoch!=details.epoch) it else it.restart(instant,app.clock.instant(),reason,comment)
                     } }) { if (extra==Extra.Restart && statsId==details.id) extra=null }
                 }
-                inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id ->
-                    if (id==TIMER_ID) tab=Tab.Timer else { initialHabit=id; tab=Tab.Home }
+                inbox -> History(prefs,save,{ inbox=false },{ bell=true }) { id,award ->
+                    initialRoute=if(award) Extra.Achievements.name else null
+                    tab=Tab.Home
+                    initialHabit=id
                     inbox=false
                 }
                 widgetId != 0 && !manage -> widgetDraft.SaveableStateProvider(widgetId) {
@@ -211,7 +312,10 @@ class MainActivity : ComponentActivity() {
                         add=if (tab==Tab.Home && prefs.canAdd) ({ extra=Extra.Counters }) else null)
                     Box(Modifier.weight(1f)) {
                         when {
-                            tab == Tab.Timer -> TimerScreen(prefs.countdown,app.clock,save,timerScroll) { tab=Tab.Home }
+                            tab == Tab.Support -> SupportHub(visiblePrefs,supportScroll,select,more,practice) { next ->
+                                practice=next
+                                extra=Extra.Practice
+                            }
                             tab == Tab.Settings -> screens.SaveableStateProvider("settings") {
                                 Preferences(prefs, save, openEditor, bottom = DockSpace, customize = { personalize=true },open={extra=it}) { bell = true }
                             }
@@ -224,14 +328,11 @@ class MainActivity : ComponentActivity() {
                             tab == Tab.Calendar -> {
                                 val h=visiblePrefs.active.firstOrNull { it.id==visiblePrefs.selected } ?: visiblePrefs.active.first()
                                 screens.SaveableStateProvider("calendar-"+h.id) {
-                                    CalendarScreen(h,visiblePrefs.active,select,app.clock,save,
+                                    CalendarScreen(h,visiblePrefs.active,select,app.clock,save,openStats=statsRequest,consumed={statsRequest=false},
                                         share={ more(Extra.Share,h.id) },
-                                        editDay={ day=it.toEpochDay();more(Extra.Note,h.id) },
+                                        editDay={ day=it.toEpochDay();statsId=h.id;extra=Extra.Note },
                                         reset={ more(Extra.Restart,h.id) })
                                 }
-                            }
-                            tab == Tab.Awards -> screens.SaveableStateProvider("awards-"+visiblePrefs.selected) {
-                                Awards(visiblePrefs, app.clock, select, more)
                             }
                             else -> Home(visiblePrefs, app.clock, save, select, { openEditor(it, false) },more,homeScroll)
                         }
@@ -242,7 +343,7 @@ class MainActivity : ComponentActivity() {
         GuardHost(exit) {
             Box(Modifier.widthIn(max=520.dp).fillMaxSize().padding(horizontal=17.dp)) {
                 if (showDock) {
-                    val form=editor!=null || bell || personalize || extra==Extra.Restart || extra==Extra.Note
+                    val form=editor!=null || bell || personalize || extra==Extra.Restart || extra==Extra.Note || extra==Extra.Reasons || extra==Extra.Letter
                     NavigationSurface(tab, { next -> exit.leave { navigate(next) } }, nested,form) {
                         Column(Modifier.fillMaxSize().padding(bottom=if(nested && !LocalAppearance.current.glass) DockSpace else 0.dp), content=screen)
                     }

@@ -35,14 +35,16 @@ private val DayKind.title get()=when(this) {
 
 @Composable
 fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Clock, save:Save,
-                   share:()->Unit, editDay:(LocalDate)->Unit, reset:()->Unit) {
+                   share:()->Unit, editDay:(LocalDate)->Unit, reset:()->Unit,
+                   openStats:Boolean=false,consumed:()->Unit={}) {
     val now=liveTime(clock,true)
     val today=h.at(now.epochSecond).toLocalDate()
     val data=remember(h,today) { MonthLog(h,today) }
     var selectedMonth by rememberSaveable(h.id) { mutableStateOf(YearMonth.from(today).toString()) }
     val start=YearMonth.from(data.first)
     val end=YearMonth.from(today)
-    val month=YearMonth.parse(selectedMonth).coerceIn(start,end)
+    val month=YearMonth.parse(selectedMonth).coerceIn(start.withMonth(1),end.withMonth(12))
+    var yearView by rememberSaveable(h.id) { mutableStateOf(false) }
     var undo by rememberSaveable(h.id) { mutableStateOf(false) }
     val runs=h.journal.runs
     val streaks=remember(h,h.fullDays(now)) { h.streaks(now) }
@@ -51,6 +53,7 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
     val listState=rememberLazyListState()
     val statsScroll=rememberScrollState()
     var showStats by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openStats) { if(openStats) {showStats=true;statsScroll.scrollTo(0);consumed()} }
     Column(Modifier.fillMaxSize()) {
         HabitChooser(choices,h,select)
         Segments(listOf(false,true),showStats,{
@@ -68,9 +71,15 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
         LazyColumn(Modifier.fillMaxSize(),state=listState,verticalArrangement=Arrangement.spacedBy(10.dp),
         contentPadding=PaddingValues(top=4.dp,bottom=DockSpace)) {
         item {
-            Panel {
+            Segments(listOf(false,true),yearView,{ if(it) loc("Год","Year","Yıl") else loc("Месяц","Month","Ay") }) { yearView=it }
+        }
+        item {
+            if(yearView) YearOverview(month,data) { next,year ->
+                selectedMonth=next.toString()
+                yearView=year
+            } else Panel {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(enabled=month>start,onClick={selectedMonth=month.minusMonths(1).toString()},
+                    IconButton(enabled=month>start || month>end,onClick={selectedMonth=month.minusMonths(1).toString()},
                         modifier=Modifier.semantics { contentDescription=loc("Предыдущий месяц","Previous month","Önceki ay") }) {
                         Box(Modifier.rotate(180f)) { Glyph(Mark.Right,20.dp) }
                     }
@@ -83,7 +92,7 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
                             fontSize=18.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
                         Glyph(Mark.Down,17.dp)
                     }
-                    IconButton(enabled=month<end,onClick={selectedMonth=month.plusMonths(1).toString()},
+                    IconButton(enabled=month<end || month<start,onClick={selectedMonth=month.plusMonths(1).toString()},
                         modifier=Modifier.semantics { contentDescription=loc("Следующий месяц","Next month","Sonraki ay") }) { Glyph(Mark.Right,20.dp) }
                 }
                 if(month!=end) {
@@ -110,7 +119,7 @@ fun CalendarScreen(h:Habit, choices:List<Habit>, select:(String)->Unit, clock:Cl
             }
         }
         item {
-            Text(loc("Нажми на дату, чтобы отметить настроение или оставить заметку.","Tap a date to log your mood or add a note.","Ruh halini veya notunu eklemek için güne dokun."),fontSize=14.sp,color=secondary,
+            if(!yearView) Text(loc("Нажми на дату, чтобы отметить настроение или оставить заметку.","Tap a date to log your mood or add a note.","Ruh halini veya notunu eklemek için güne dokun."),fontSize=14.sp,color=secondary,
                 modifier=Modifier.padding(horizontal=7.dp))
         }
         item { PeriodSummary(data,month) }
@@ -210,13 +219,20 @@ private fun CalendarGrid(month:YearMonth,data:MonthLog,journal:Journal,open:(Loc
                             DayKind.Pending -> accent
                             else -> if(valid) ink else secondary.copy(.5f)
                         }
-                        val bg=if(kind==DayKind.Success || kind==DayKind.Restart) color.copy(.12f) else Color.Transparent
+                        val bg=if(kind==DayKind.Success || kind==DayKind.Restart) color.copy(.16f) else Color.Transparent
+                        val fill=key(day) {
+                            if(LocalAppearance.current.reducedEffects) bg
+                            else androidx.compose.animation.animateColorAsState(bg,
+                                androidx.compose.animation.core.tween(430),label="Day fill").value
+                        }
                         Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).clickable(valid,role=Role.Button) { open(day) }
                             .semantics { contentDescription=day.readable()+", "+kind.title+(if(hasNote) loc(", заметка",", note",", not") else "")+(mood?.let { ", "+it.label } ?: "") },
                             contentAlignment=Alignment.Center) {
-                            BoxWithConstraints(Modifier.padding(2.dp).size(39.dp).clip(CircleShape).background(bg)
+                            BoxWithConstraints(Modifier.padding(2.dp).size(39.dp).clip(CircleShape).background(fill)
                                 .then(if(day==data.today) Modifier.border(1.6.dp,accent,CircleShape) else Modifier),
                                 contentAlignment=Alignment.Center) {
+                                if(kind==DayKind.Restart) Box(Modifier.align(Alignment.TopCenter).padding(top=3.dp)
+                                    .size(10.dp,2.dp).background(resetColor,CircleShape))
                                 Fitted(n.toString(),maxWidth-4.dp,25.dp,16.sp,FontWeight.SemiBold,color)
                                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom=3.dp),
                                     horizontalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -296,6 +312,14 @@ private fun DayEditor(h:Habit,day:LocalDate,kind:DayKind,cancel:()->Unit,save:(S
                         }
                     }
                 }
+                var prompts by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick={prompts=!prompts}) {
+                    Text(loc("Подсказки для записи","Writing prompts","Yazma ipuçları"))
+                    Glyph(Mark.Down,18.dp)
+                }
+                if(prompts) Text(loc("Что я чувствую?\nЧто вызвало желание?\nЧто помогло?",
+                    "How do I feel?\nWhat triggered the urge?\nWhat helped?",
+                    "Ne hissediyorum?\nİsteği ne tetikledi?\nNe yardımcı oldu?"),color=secondary)
                 OutlinedTextField(note,{ if(it.length<=NOTE_LIMIT) note=it },modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=10,
                     label={ Text(loc("Заметка к дню","Note for this day","Günün notu")) })
                 Text("${note.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
@@ -370,6 +394,72 @@ fun RestartEditor(h:Habit,clock:Clock,cancel:()->Unit,confirm:(Instant,String,St
                     label={Text(loc("Комментарий (необязательно)","Comment (optional)","Yorum (isteğe bağlı)"))})
                 Text("${comment.length} / $NOTE_LIMIT",Modifier.align(Alignment.End),fontSize=12.sp,color=secondary)
             }
+        }
+    }
+}
+
+internal fun MonthLog.yearCells(year:Int)=(1..12).map { m ->
+    val month=YearMonth.of(year,m)
+    (1..month.lengthOfMonth()).map { d -> month.atDay(d).let { it to kind(it) } }
+}
+
+@Composable
+private fun YearOverview(selected:YearMonth,data:MonthLog,choose:(YearMonth,Boolean)->Unit) {
+    val year=selected.year
+    val months=remember(data,year) { data.yearCells(year) }
+    val green=successColor
+    val red=resetColor
+    val blue=accent
+    val blank=ink.copy(.11f)
+    val columns=if(LocalDensity.current.fontScale>1.2f) 2 else 3
+    Panel {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick={choose(selected.minusYears(1),true)},enabled=year>data.first.year,
+                modifier=Modifier.semantics { contentDescription=loc("Предыдущий год","Previous year","Önceki yıl") }) {
+                Box(Modifier.rotate(180f)) { Glyph(Mark.Right,20.dp) }
+            }
+            Text(year.toString(),Modifier.weight(1f),textAlign=TextAlign.Center,fontWeight=FontWeight.Bold,fontSize=21.sp)
+            IconButton(onClick={choose(selected.plusYears(1),true)},enabled=year<data.today.year,
+                modifier=Modifier.semantics { contentDescription=loc("Следующий год","Next year","Sonraki yıl") }) {
+                Glyph(Mark.Right,20.dp)
+            }
+        }
+        if(year!=data.today.year) TextButton(onClick={choose(YearMonth.from(data.today),false)},modifier=Modifier.align(Alignment.CenterHorizontally)) {
+            Text(loc("Сегодня","Today","Bugün"))
+        }
+        months.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp)) {
+                row.forEach { days ->
+                    val first=days.first().first
+                    val name=first.format(DateTimeFormatter.ofPattern("LLL",appLocale)).replaceFirstChar { it.uppercase(appLocale) }
+                    val summary=remember(days,language) { days.joinToString(", ") { (day,kind) -> "${day.dayOfMonth} · ${kind.title}" } }
+                    Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .clickable(role=Role.Button) {choose(YearMonth.from(first),false)}
+                        .semantics { contentDescription=summary }.padding(7.dp)) {
+                        Text(name,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Canvas(Modifier.fillMaxWidth().aspectRatio(1.57f)) {
+                            val step=size.width/7
+                            val stepY=size.height/6
+                            val r=minOf(step,stepY)*.40f
+                            days.forEachIndexed { i,(day,kind) ->
+                                val cell=i+first.dayOfWeek.value-1
+                                val c=androidx.compose.ui.geometry.Offset((cell%7+.5f)*step,(cell/7+.5f)*stepY)
+                                when(kind) {
+                                    DayKind.Success -> drawCircle(green.copy(.8f),r,c)
+                                    DayKind.Restart -> drawLine(red,c.copy(x=c.x-r),c.copy(x=c.x+r),r*.85f,StrokeCap.Round)
+                                    else -> drawCircle(blank,r,c)
+                                }
+                                if(day==data.today) drawCircle(blue,r,c,style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+            Key(loc("Успех","Success","Başarı"),green)
+            Key(loc("Срыв","Reset","Sıfırlama"),red)
         }
     }
 }

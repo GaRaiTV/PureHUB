@@ -1,5 +1,5 @@
 <resources>
-  <string name="pick">Sayaçları seç</string>
+  <string name="pick">Sayaç seç</string>
   <string name="wide_desc">Başlangıç tarihli en fazla üç sayaç</string>
   <string name="square_desc">Tarihsiz en fazla üç sayaç</string>
   <string name="preview_alcohol">Alkolsüz</string>
@@ -35,4 +35,7 @@
   <string name="square">PureHUB 2×2</string>
   <string name="preview_number">58</string>
   <string name="preview_percent">71%</string>
+    <string name="quote">PureHUB · Günün sözü 4×3</string>
+    <string name="quote_desc">Alışkanlığına özel günlük söz</string>
+    <string name="preview_quote">Her gün önemli.</string>
 </resources>

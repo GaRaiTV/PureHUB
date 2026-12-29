@@ -74,6 +74,14 @@ fun Option(icon: Mark, title: String, value: String? = null, checked: Boolean? =
 
 @Composable
 fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom: Dp = 0.dp, customize: (() -> Unit)? = null, open: ((Extra)->Unit)?=null, notify: () -> Unit) {
+    var restore by rememberSaveable { mutableStateOf(false) }
+    val restoreLabel=loc("Восстановить стандартные настройки","Restore defaults","Varsayılan ayarları geri yükle")
+    if(restore) AlertDialog(onDismissRequest={restore=false}, title={Text(restoreLabel+"?")},
+        text={Text(loc("Вернутся системная тема, белое стекло, стандартные карточки главной, плавная анимация и лёгкий отклик. Данные, защита, виджеты и уведомления сохранятся.",
+            "Reset the theme, glass, home cards, animation and touch feedback. Your data, lock, widgets and alerts stay intact.",
+            "Tema, cam, ana sayfa kartları, animasyon ve dokunma geri bildirimi sıfırlanır. Veriler, kilit, widget’lar ve bildirimler korunur."))},
+        confirmButton={TextButton(onClick={ restore=false;save { it.standardDesign() } }) { Text(loc("Восстановить","Restore","Geri yükle")) }},
+        dismissButton={TextButton(onClick={restore=false}) { Text(loc("Отмена","Cancel","İptal")) }})
     var privacy by rememberSaveable { mutableStateOf(false) }
     var themes by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(tabScroll())) {
@@ -99,6 +107,8 @@ fun Preferences(p: Prefs, save: Save, editor: (String, Boolean) -> Unit, bottom:
             FeedbackOption(p,save)
             Rule()
             LanguageOption()
+            Rule()
+            Option(Mark.Refresh,restoreLabel,action={restore=true})
         }
         Section(loc("Безопасность","Security","Güvenlik"))
         Panel { ProtectionOption() }

@@ -28,10 +28,12 @@ import java.time.temporal.ChronoUnit
 @Composable
 fun TimerScreen(timer: Countdown?,clock: Clock,save: Save,scroll:ScrollState,home:()->Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
+    var nextEvent by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     if (timer==null || editing) {
-        TimerForm(timer,clock,{ if(timer==null) home() else editing=false }) { next ->
+        TimerForm(if(nextEvent) null else timer,clock,{ nextEvent=false;if(timer==null) home() else editing=false }) { next ->
             save { it.copy(countdown=next) }
+            nextEvent=false
             editing=false
         }
         return
@@ -48,6 +50,7 @@ fun TimerScreen(timer: Countdown?,clock: Clock,save: Save,scroll:ScrollState,hom
     LaunchedEffect(finished,timer) { if(finished && timer.notify && !timer.notified) app.commit() }
     Column(Modifier.fillMaxSize().verticalScroll(tabScroll(scroll)).padding(bottom=DockSpace),
         horizontalAlignment=Alignment.CenterHorizontally) {
+        if(finished) Primary(loc("Новое событие","New event","Yeni etkinlik")) { nextEvent=true;editing=true }
         Text(timer.title,modifier=Modifier.padding(vertical=12.dp),fontWeight=FontWeight.Bold,
             fontSize=28.sp,lineHeight=32.sp,textAlign=TextAlign.Center)
         BoxWithConstraints(Modifier.widthIn(max=360.dp).fillMaxWidth(.82f).aspectRatio(1f).semantics {

@@ -139,7 +139,7 @@ fun Home(prefs: Prefs, clock: Clock, save: Save, select: (String) -> Unit, edit:
                             Motivation(habit,now)
                         }
                         Spacer(Modifier.height(10.dp))
-                        SupportActions(habit,now) { more(Extra.Restart,habit.id) }
+                        SupportActions({more(Extra.Help,habit.id)}) { more(Extra.Restart,habit.id) }
                     }
                 }
                 if (pages.size>1) Box(Modifier.align(Alignment.TopCenter).padding(top=diameter)) {
@@ -377,7 +377,7 @@ fun Awards(prefs: Prefs, clock: Clock, select: (String) -> Unit, more:(Extra,Str
     val progress = remember(habit,now.epochSecond) { habit.progress(now,showUpcoming=true) }
     val days = habit.fullDays(now)
     Column(Modifier.fillMaxSize().verticalScroll(tabScroll()).padding(bottom=DockSpace)) {
-        Heading(loc("Награды","Awards","Ödüller"))
+        Heading(achievementsLabel)
         HabitChooser(prefs.active,habit,select)
         Spacer(Modifier.height(10.dp))
         Panel {

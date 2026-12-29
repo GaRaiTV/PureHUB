@@ -52,7 +52,8 @@ data class Habit(
     val style: CounterStyle = CounterStyle(),
     val journal: Journal = Journal(),
     val alerts: AlertOptions = AlertOptions(),
-    val reminderState: ReminderState = ReminderState()
+    val reminderState: ReminderState = ReminderState(),
+    val support: PersonalSupport = PersonalSupport()
 ) {
     val kind get() = Kind.entries.firstOrNull { it.id == id }
     val custom get() = kind == null
@@ -67,9 +68,41 @@ data class Habit(
 }
 
 @Serializable
+data class PersonalSupport(val reasons:List<String> = emptyList(), val letter:String = "") {
+    fun valid()=letter.length<=4000 && reasons.size<=30 && reasons.all { it.isNotBlank() && it.length<=240 }
+}
+
+fun Prefs.standardDesign()=copy(theme=ThemeMode.System,haptic=true,regularFeedback=false,
+    appearance=Appearance(speed=Speed.Slow).selectShade(neutralColor=Neutral.White))
+
+internal fun starterPrefs()=Prefs(habits=Kind.entries.map { kind ->
+    Habit(kind.id,style=CounterStyle(tone=when(kind) {
+        Kind.Smoke -> RingTone.Orange
+        Kind.Sugar -> RingTone.Violet
+        Kind.Alcohol -> RingTone.Lime
+    }))
+}).standardDesign()
+
+enum class WidgetGlassTone(private val title:Words) {
+    Neutral(Words("Нейтральное","Neutral","Nötr")), Dark(Words("Тёмное","Dark","Koyu")), Colour(Words("Цветное","Colour","Renkli"));
+    val label get()=title.value
+}
+@Serializable
 data class WidgetLook(val frost: Int = 60, val photo: String? = null, val blur: Int = 45,
                       val format: WidgetFormat? = null, val text: WidgetInk = WidgetInk.White,
-                      val number: Int = 100, val transparency: Int = 0, val corners: Int = 31)
+                      val number: Int = 100, val transparency: Int = 0, val corners: Int = 31,
+                      val glassTone:WidgetGlassTone?=null,val shine:Int=18,
+                      val showCaption:Boolean=false,val caption:String="",
+                      val showIcon:Boolean=true,val showDate:Boolean=true,val showDetail:Boolean=true)
+
+internal fun newLook(f:WidgetFormat)=WidgetLook(format=f,frost=45,blur=7,corners=22,
+    glassTone=WidgetGlassTone.Neutral,transparency=65,showCaption=f in listOf(WidgetFormat.Square,WidgetFormat.Tiny,WidgetFormat.Wide,WidgetFormat.Quote))
+
+// Preserve stored 1.0.9 percentages until the user changes an instance.
+internal fun WidgetLook.editable(f:WidgetFormat):WidgetLook = if(glassTone!=null) copy(format=f)
+    else copy(format=f,glassTone=WidgetGlassTone.Dark,blur=(blur*.36f).toInt().coerceIn(0,25),
+        corners=(corners*(if(f.wide) .75f else .70f)).toInt().coerceIn(8,36),
+        transparency=100-((100-transparency)*(.41+frost*.0054)).toInt())
 
 @Serializable
 data class Prefs(
@@ -232,6 +265,10 @@ fun plan(before: Prefs, proposed: Prefs, now: Instant, zone: ZoneId, allowed: Bo
         if(alarm!=nextState) state=state.editHabit(habit.id) { it.copy(reminderState=nextState) }
         if (state.widgets.keys.any { id -> state.rows(id).any { it.id == habit.id } }) {
             wake += habit.nextDay(now)
+            if(state.looks.any { (id,look) -> look.format==WidgetFormat.Quote && state.rows(id).any { it.id==habit.id } }) {
+                val here=habit.at(now.epochSecond)
+                wake+=here.toLocalDate().plusDays(1).atStartOfDay(here.zone).toInstant()
+            }
         }
     }
     state.countdown?.let { timer ->

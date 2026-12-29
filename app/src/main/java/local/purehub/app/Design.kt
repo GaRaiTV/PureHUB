@@ -201,8 +201,8 @@ fun Section(title: String, habit: Habit? = null) {
 enum class Tab(private val labelText: Words, val icon: Mark) {
     Home(Words("Главная","Home","Ana sayfa"), Mark.Home),
     Calendar(Words("Календарь","Calendar","Takvim"), Mark.Calendar),
-    Awards(Words("Награды","Awards","Ödüller"), Mark.Cup),
-    Timer(Words("Таймер","Timer","Zamanlayıcı"), Mark.Timer), Settings(Words("Настройки","Settings","Ayarlar"), Mark.Gear);
+    Support(Words("Поддержка","Support","Destek"), Mark.Heart),
+    Settings(Words("Настройки","Settings","Ayarlar"), Mark.Gear);
 
     val label get()=labelText.value
 }

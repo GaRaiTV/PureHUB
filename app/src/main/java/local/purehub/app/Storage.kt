@@ -20,7 +20,7 @@ import java.time.Clock
 import java.time.ZoneId
 
 object PrefsSerializer : Serializer<Prefs> {
-    override val defaultValue = Prefs()
+    override val defaultValue = starterPrefs()
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     override suspend fun readFrom(input: InputStream): Prefs {
         try {
@@ -68,7 +68,10 @@ class HubApp : Application() {
     var clock: Clock = Clock.systemUTC()
     val error = MutableStateFlow(false)
 
-    suspend fun sync(edit: Edit = { it }): Boolean = mutex.withLock {
+    // Accessed only within the same mutex as the DataStore transaction.
+    internal val rendered=mutableMapOf<Int,WidgetSnapshot>()
+    suspend fun sync(edit: Edit = { it }): Boolean = refresh(null,edit)
+    internal suspend fun refresh(requested:Set<Int>?,edit:Edit): Boolean = mutex.withLock {
         try {
             val now = clock.instant()
             val zone = ZoneId.systemDefault()
@@ -79,7 +82,7 @@ class HubApp : Application() {
                 result.prefs
             }
             schedule(result.wake)
-            drawWidgets(result.prefs, now)
+            drawWidgets(result.prefs,now,requested ?: emptySet())
             if (allowed && result.deliveries.isNotEmpty()) {
                 val published = result.deliveries.filter { event ->
                     post(event,result.prefs.habits.find { it.id==event.id })
@@ -102,6 +105,7 @@ class HubApp : Application() {
 }
 
 class HubModel(app: Application) : AndroidViewModel(app) {
+    val practice=androidx.compose.runtime.mutableStateOf<Practice?>(null)
     private val hub = app as HubApp
     val state: StateFlow<Prefs?> = app.store.data.catch {
         if (it !is IOException) throw it

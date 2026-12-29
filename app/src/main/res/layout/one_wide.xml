@@ -1,35 +1,43 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:id="@+id/glass_body" android:layout_width="match_parent" android:layout_height="match_parent">
     <ImageView android:id="@+id/frost" android:scaleType="fitXY" android:src="@drawable/glass"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:importantForAccessibility="no" android:contentDescription="@null"/>
-    <LinearLayout
-        android:id="@+id/row1" android:orientation="vertical" android:gravity="center"
-        android:layout_width="match_parent" android:layout_height="match_parent"
-        android:paddingHorizontal="9dp" android:paddingVertical="7dp">
-        <LinearLayout android:orientation="horizontal" android:gravity="center_horizontal|bottom"
-            android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="26">
-            <ImageView android:id="@+id/habit_icon1" android:layout_width="18dp"
-                android:layout_height="18dp" android:layout_marginEnd="4dp" android:scaleType="fitCenter"
+    <RelativeLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="match_parent" android:paddingHorizontal="12dp">
+            <ImageView android:id="@+id/axis1" android:layout_width="1dp" android:layout_height="1dp"
+                android:layout_centerInParent="true" android:importantForAccessibility="no" android:contentDescription="@null"/>
+            <ImageView android:id="@+id/habit_icon1" android:layout_width="20dp"
+                android:layout_height="match_parent" android:layout_marginEnd="5dp" android:scaleType="fitCenter"
                 android:importantForAccessibility="no" android:contentDescription="@null"/>
-            <TextView android:id="@+id/name1" android:layout_width="wrap_content"
-                android:layout_height="match_parent" android:gravity="center_horizontal|bottom"
-                android:textColor="#FAFAFF" android:maxLines="1"
-                android:includeFontPadding="false" android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="6dp" android:autoSizeMaxTextSize="23sp"
-                android:autoSizeStepGranularity="1dp"/>
-        </LinearLayout>
-        <TextView android:id="@+id/days1" android:layout_width="match_parent"
-            android:layout_height="0dp" android:layout_weight="51" android:gravity="center"
-            android:textStyle="bold" android:textColor="#FFFFFF" android:maxLines="1"
-            android:includeFontPadding="false" android:autoSizeTextType="uniform"
-            android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="54sp"
-            android:autoSizeStepGranularity="1dp"/>
-        <TextView android:id="@+id/detail" android:layout_width="match_parent"
-            android:layout_height="0dp" android:layout_weight="23" android:gravity="center_horizontal|top"
-            android:textColor="#E8E9EE" android:maxLines="1"
-            android:includeFontPadding="false" android:autoSizeTextType="uniform"
-            android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="17sp"
-            android:autoSizeStepGranularity="1dp"/>
-    </LinearLayout>
+            <RelativeLayout android:layout_width="match_parent" android:layout_height="match_parent"
+                android:layout_toEndOf="@id/habit_icon1" android:layout_toStartOf="@id/axis1">
+                <ImageView android:id="@+id/axisline1" android:layout_width="1dp" android:layout_height="1dp"
+                android:layout_centerInParent="true" android:importantForAccessibility="no" android:contentDescription="@null"/>
+                <TextView android:id="@+id/name1" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:gravity="start|bottom" android:layout_above="@id/axisline1"
+                android:text="@string/preview_alcohol" android:textColor="#FFFFFF" android:textStyle="normal"
+                android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="6dp" android:autoSizeMaxTextSize="21sp" android:autoSizeStepGranularity="1dp"/>
+                <TextView android:id="@+id/date1" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:gravity="start|top" android:layout_below="@id/axisline1"
+                android:text="@string/preview_a_start" android:textColor="#FFFFFF" android:textStyle="normal"
+                android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="6dp" android:autoSizeMaxTextSize="14sp" android:autoSizeStepGranularity="1dp"/>
+            </RelativeLayout>
+            <TextView android:id="@+id/days1" android:layout_width="match_parent"
+                android:layout_height="match_parent" android:gravity="end|center_vertical" android:layout_toEndOf="@id/axis1" android:paddingStart="4dp" android:paddingEnd="0dp"
+                android:text="@string/preview_a_days" android:textColor="#FFFFFF" android:textStyle="bold"
+                android:includeFontPadding="false" android:maxLines="1" android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="6dp" android:autoSizeMaxTextSize="36sp" android:autoSizeStepGranularity="1dp"/>
+        </RelativeLayout>
+        <TextView android:id="@+id/overflow_rows" android:layout_width="match_parent" android:layout_height="24dp"
+            android:layout_gravity="bottom" android:gravity="center" android:textSize="13sp" android:visibility="gone"
+            android:maxLines="1" android:includeFontPadding="false"/>
+    </FrameLayout>
+    <TextView android:id="@+id/widget_label" android:layout_width="match_parent" android:layout_height="20dp"
+        android:layout_gravity="bottom" android:gravity="center" android:textColor="#FFFFFF" android:visibility="gone"
+        android:shadowColor="#B0000000" android:shadowRadius="3" android:shadowDy="1"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="13sp"
+        android:autoSizeStepGranularity="1dp" android:maxLines="1"/>
 </FrameLayout>

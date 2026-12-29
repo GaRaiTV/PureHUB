@@ -25,7 +25,8 @@ import java.time.*
 private data class CounterCopy(val id: String, val enabled: Boolean, val epoch: Long?,
                                val zone: String, val inSummary: Boolean,
                                val name: String = "", val scale: Scale = Scale.Days,
-                               val style: CounterStyle = CounterStyle(), val journal: Journal = Journal(), val alerts: AlertOptions = AlertOptions())
+                               val style: CounterStyle = CounterStyle(), val journal: Journal = Journal(), val alerts: AlertOptions = AlertOptions(),
+                               val support: PersonalSupport = PersonalSupport())
 @Serializable
 private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val selected: String, val theme: ThemeMode, val haptic: Boolean,
@@ -34,11 +35,11 @@ private data class CopyFile(val format: String, val counters: List<CounterCopy>,
                             val regularFeedback:Boolean = false)
 
 object Backup {
-    private const val FORMAT = "PureHUB/8"
+    private const val FORMAT = "PureHUB/9"
     const val MAX_BYTES = 16 * 1024 * 1024
     fun encode(p: Prefs): ByteArray {
         require(p.ready)
-        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal,it.alerts) }
+        val rows = p.habits.map { CounterCopy(it.id,it.enabled,it.epoch,it.zone,it.inSummary,it.name,it.scale,it.style,it.journal,it.alerts,it.support) }
         return Json.encodeToString(CopyFile(FORMAT,rows,p.selected,p.theme,p.haptic,p.minute,p.daily,p.awards,p.countdown,p.appearance,p.regularFeedback))
             .encodeToByteArray().also { require(it.size<=MAX_BYTES) }
     }
@@ -55,7 +56,7 @@ object Backup {
         val file=Json.decodeFromString<CopyFile>(out.toByteArray().decodeToString(throwOnInvalidSequence=true))
         val ids = Kind.entries.map { it.id }
         val keys = file.counters.map { it.id }
-        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) && file.minute in 0..1439 && file.selected in keys)
+        require(file.format in setOf("PureHUB/1","PureHUB/2","PureHUB/3","PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7","PureHUB/8",FORMAT) && file.minute in 0..1439 && file.selected in keys)
         require(file.appearance.valid())
         require(keys.containsAll(ids) && keys.distinct()==keys && keys.size <= ids.size + MAX_COUNTERS)
         if (file.format=="PureHUB/1") require(keys.size==ids.size && file.countdown==null)
@@ -67,21 +68,22 @@ object Backup {
         }
         val habits = file.counters.map { row ->
             require(!row.enabled || row.epoch != null)
+            require(row.support.valid() && (file.format==FORMAT || row.support==PersonalSupport()))
             val zone=ZoneId.of(row.zone)
-            require(file.format in setOf("PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) || row.journal==Journal())
-            require(row.alerts.valid() && (file.format in setOf("PureHUB/5","PureHUB/6","PureHUB/7",FORMAT) || row.alerts==AlertOptions()))
+            require(file.format in setOf("PureHUB/4","PureHUB/5","PureHUB/6","PureHUB/7","PureHUB/8",FORMAT) || row.journal==Journal())
+            require(row.alerts.valid() && (file.format in setOf("PureHUB/5","PureHUB/6","PureHUB/7","PureHUB/8",FORMAT) || row.alerts==AlertOptions()))
             row.journal.validate(row.epoch,now.atZone(zone).toLocalDate())
             row.epoch?.let { require(it in -2208988800L..now.epochSecond) }
             if (row.id !in ids) {
                 require(row.id.matches(Regex("custom-[a-f0-9-]{36}")) && validName(row.name) && row.epoch!=null)
             }
-            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style,journal=row.journal,alerts=row.alerts)
+            Habit(row.id,row.enabled,row.epoch,row.zone,row.inSummary,name=row.name,scale=row.scale,style=row.style,journal=row.journal,alerts=row.alerts,support=row.support)
         }
         require(habits.filter { it.custom }.groupBy { it.name.lowercase() }.none { it.value.size>1 })
         return Prefs(ready=true,habits=habits,selected=file.selected,theme=file.theme,countdown=file.countdown,
             haptic=file.haptic,minute=file.minute,daily=file.daily,awards=file.awards,
             regularFeedback=file.regularFeedback,
-            appearance=if(file.format==FORMAT) file.appearance else file.appearance.copy(showSavings=false)).choose(file.selected)
+            appearance=if(file.format==FORMAT || file.format=="PureHUB/8") file.appearance else file.appearance.copy(showSavings=false)).choose(file.selected)
     }
 
     fun restore(old: Prefs, copy: Prefs) = copy.copy(habits=copy.habits.map { h ->
@@ -132,7 +134,7 @@ fun BackupControls(first: Boolean = false) {
         })
     }
     if (warning) AlertDialog(onDismissRequest={ warning=false }, title={ Text(loc("Сохранить копию?","Save backup?","Yedek kaydedilsin mi?")) },
-        text={ Text(loc("Файл JSON содержит счётчики, таймер, цели, расходы, заметки, настроение, причины срывов и комментарии без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.","This unencrypted JSON includes counters, timer, goals, spending, notes, moods, reset reasons and comments. Use a private folder. Cloud drives upload the file.","Şifrelenmemiş JSON sayaçları, zamanlayıcıyı, hedefleri, harcamaları, notları, ruh halini, sıfırlama nedenlerini ve yorumları içerir. Özel bir klasör seç. Bulut sürücüsü dosyayı sunucuya yükler.")) },
+        text={ Text(loc("Файл JSON содержит счётчики, таймер, цели, расходы, заметки, настроение, причины срывов, комментарии, личные причины и письма себе без шифрования. Выберите личную папку. Если выбрать облачный диск, файл загрузится туда.","This unencrypted JSON includes counters, timer, goals, spending, notes, moods, reset reasons, comments, personal reasons and letters to yourself. Use a private folder. Cloud drives upload the file.","Şifrelenmemiş JSON sayaçları, zamanlayıcıyı, hedefleri, harcamaları, notları, ruh halini, sıfırlama nedenlerini, yorumları, kişisel nedenleri ve mektupları içerir. Özel bir klasör seç. Bulut sürücüsü dosyayı sunucuya yükler.")) },
         confirmButton={ TextButton(onClick={ warning=false; save.launch("PureHUB-${LocalDate.now()}.json") }) { Text(loc("Выбрать папку","Choose folder","Klasör seç")) } },
         dismissButton={ TextButton(onClick={ warning=false }) { Text(loc("Отмена","Cancel","İptal")) } })
     pending?.let { copy ->
@@ -144,7 +146,7 @@ fun BackupControls(first: Boolean = false) {
                         HabitTitle(habit,habit.settingName+" · "+habit.start.toLocalDate().readable()+hidden,size=15.sp)
                     }
                     copy.countdown?.let { Text(loc("Таймер · ","Timer · ","Zamanlayıcı · ")+it.title) }
-                    Text(loc("Файл заменит все счётчики, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.","This replaces your counters, calendar entries, streaks, timer and settings. Check notification permissions afterwards.","Sayaçlar, takvim kayıtları, seriler, zamanlayıcı ve ayarlar değiştirilecek. Sonra bildirim izinlerini kontrol et."))
+                    Text(loc("Файл заменит все счётчики, причины и письма, записи календаря, серии, таймер и настройки. Проверьте разрешение на уведомления после переноса.","This replaces your counters, reasons, letters, calendar entries, streaks, timer and settings. Check notification permissions afterwards.","Sayaçlar, nedenler, mektuplar, takvim kayıtları, seriler, zamanlayıcı ve ayarlar değiştirilecek. Sonra bildirim izinlerini kontrol et."))
                 }
             },
             confirmButton={ TextButton(onClick={

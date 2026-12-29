@@ -72,7 +72,7 @@ class ReleaseElevenTest {
         assertEquals(j,withMood.journal)
         val state=p.update(withMood).copy(appearance=Appearance(glass=true,neutral=Neutral.Black,glassTransparency=42,showGoal=false))
         val raw=Backup.encode(state).decodeToString()
-        assertTrue(raw.contains("PureHUB/8"))
+        assertTrue(raw.contains("PureHUB/9"))
         assertEquals(state,Backup.decode(raw.byteInputStream(),now))
         for (bad in listOf(raw.replace("2026-12-27","2026-12-28"),raw.replace("Great","unknown"),
             raw.replace("42","142"))) assertTrue(runCatching { Backup.decode(bad.byteInputStream(),now) }.isFailure)

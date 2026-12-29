@@ -27,20 +27,37 @@ fun loc(r:String,e:String,t:String)=when(language) {
     Language.EN -> e
     Language.TR -> t
 }
-fun Context.readLanguage()=Language.entries.find { it.code==devicePrefs.getString("language","ru") } ?: Language.RU
+private const val SYSTEM="system"
+fun Context.readLanguage():Language {
+    // Builds up to 13 implicitly used Russian when no language key existed.
+    // Choose system language only for an installation with no prior data.
+    if(!devicePrefs.contains("language")) {
+        val old=filesDir.resolve("datastore/purehub.json").isFile
+        devicePrefs.edit { putString("language",if(old) "ru" else SYSTEM) }
+    }
+    val selected=devicePrefs.getString("language",SYSTEM)
+    val code=if(selected==SYSTEM) resources.configuration.locales[0].language else selected
+    return Language.entries.find { it.code==code } ?: Language.EN
+}
 
 @Composable
 fun LanguageOption() {
     var visible by remember { mutableStateOf(false) }
     val context=LocalContext.current
     val host=androidx.activity.compose.LocalActivity.current
-    Option(Mark.Globe,loc("Язык","Language","Dil"),language.title,action={visible=true})
+    val automatic=loc("Как в системе","System","Sistem")
+    Option(Mark.Globe,loc("Язык","Language","Dil"),if(context.devicePrefs.getString("language",SYSTEM)==SYSTEM) automatic else language.title,action={visible=true})
     if(visible) AlertDialog(onDismissRequest={visible=false},title={Text(loc("Язык","Language","Dil"))},text={
         Column {
+            TextButton(onClick={
+                visible=false
+                context.devicePrefs.edit { putString("language",SYSTEM) }
+                host?.recreate()
+            }) { Text(automatic) }
             Language.entries.forEach { lang ->
                 TextButton(onClick={
                     visible=false
-                    if(lang!=language) {
+                    if(lang.code!=context.devicePrefs.getString("language",SYSTEM)) {
                         context.devicePrefs.edit { putString("language",lang.code) }
                         language=lang
                         host?.recreate()

@@ -28,6 +28,7 @@ inline fun <reified T:Any> draft(initial:T):MutableState<T> {
 
 class ExitGuard {
     var dirty=false
+    var submit:(()->Unit)?=null
     var pending by mutableStateOf<(() -> Unit)?>(null)
     fun leave(action:()->Unit) {
         if (dirty) pending=action else action()
@@ -37,11 +38,14 @@ class ExitGuard {
 val LocalExit = staticCompositionLocalOf { ExitGuard() }
 
 @Composable
-fun DiscardPrompt(stay:()->Unit,discard:()->Unit) {
+fun DiscardPrompt(stay:()->Unit,discard:()->Unit,save:(()->Unit)?=null) {
     AlertDialog(onDismissRequest=stay,
         title={ Text(loc("Выйти без сохранения?","Discard changes?","Kaydetmeden çıkılsın mı?")) },
         text={ Text(loc("Несохранённые изменения будут потеряны.","Your unsaved changes will be lost.","Kaydedilmemiş değişiklikler kaybolacak.")) },
-        confirmButton={ TextButton(onClick=discard) { Text(loc("Не сохранять","Discard","Kaydetme")) } },
+        confirmButton={ Column(horizontalAlignment=Alignment.End) {
+            if(save!=null) TextButton(onClick=save) { Text(loc("Сохранить и выйти","Save and exit","Kaydet ve çık")) }
+            TextButton(onClick=discard) { Text(loc("Не сохранять","Discard","Kaydetme")) }
+        } },
         dismissButton={ TextButton(onClick=stay) { Text(loc("Продолжить правку","Keep editing","Düzenlemeye dön")) } })
 }
 
@@ -49,7 +53,9 @@ fun DiscardPrompt(stay:()->Unit,discard:()->Unit) {
 fun GuardHost(exit:ExitGuard,content:@Composable ()->Unit) {
     CompositionLocalProvider(LocalExit provides exit,content=content)
     exit.pending?.let { action ->
-        DiscardPrompt({exit.pending=null}) { exit.pending=null; action() }
+        DiscardPrompt({exit.pending=null},{ exit.pending=null; action() },exit.submit?.let { submit ->
+            { exit.pending=null;submit();action() }
+        })
     }
 }
 
@@ -104,6 +110,9 @@ internal fun FormViewport(actions: @Composable () -> Unit, body: @Composable (Dp
 
 @Composable
 fun EditActions(enabled:Boolean,cancel:()->Unit,label:String=loc("Сохранить","Save","Kaydet"),apply:()->Unit) {
+    val exit=LocalExit.current
+    DisposableEffect(exit) { onDispose { exit.submit=null } }
+    SideEffect { exit.submit=if(enabled) apply else null }
     val tap=pulse()
     val glass=LocalAppearance.current.glass
     val surface=if(glass) Modifier.lens(CircleShape,dock=true).padding(5.dp) else Modifier

@@ -303,10 +303,10 @@ fun <T> Segments(values: List<T>, current: T, label: (T)->String, choose: (T)->U
 
 @Composable
 fun SliderLevel(label: String, value: Int, range: ClosedFloatingPointRange<Float> = 0f..100f,
-                finished: (()->Unit)? = null, change: (Int)->Unit) {
+                finished: (()->Unit)? = null, unit:String="%", change: (Int)->Unit) {
     Row(Modifier.fillMaxWidth().padding(top=8.dp),verticalAlignment=Alignment.CenterVertically) {
         Text(label,Modifier.weight(1f),fontSize=16.sp)
-        Text("$value%",color=accent,fontSize=16.sp)
+        Text("$value$unit",color=accent,fontSize=16.sp)
     }
     Slider(value.toFloat(),{ change(it.roundToInt()) },valueRange=range,onValueChangeFinished=finished,
         modifier=Modifier.semantics { contentDescription=label })

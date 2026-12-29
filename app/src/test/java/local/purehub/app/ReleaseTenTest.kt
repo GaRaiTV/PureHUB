@@ -13,7 +13,7 @@ class ReleaseTenTest {
 
     @Test fun buildNineDataRetainsScalesGoalsAndAlerts() {
         val old=prefs.update(previous.restart(now.minusSeconds(8*DAY),now,"Событие"))
-        val input=Backup.encode(old).decodeToString().replace("PureHUB/8","PureHUB/5")
+        val input=Backup.encode(old).decodeToString().replace("PureHUB/9","PureHUB/5")
         val restored=Backup.decode(input.byteInputStream(),now)
         assertEquals(old,restored)
         assertFalse(restored.appearance.glass)
@@ -46,7 +46,7 @@ class ReleaseTenTest {
     }
 
     @Test fun routingAndContacts() {
-        assertEquals(listOf(Tab.Home,Tab.Calendar,Tab.Awards,Tab.Timer,Tab.Settings),Tab.entries.toList())
+        assertEquals(listOf(Tab.Home,Tab.Calendar,Tab.Support,Tab.Settings),Tab.entries.toList())
         assertEquals("purehub.app@gmail.com",CONTACT)
         assertEquals("BNB Smart Chain",TIP_NETWORK)
         assertEquals("0x8af434C1d2483b71D53b63a5190B350fc3690F85",TIP_ADDRESS)
